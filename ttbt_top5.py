@@ -1,0 +1,276 @@
+"""Freeze TOP 5% once per new priced cohort, before kickoff. Research only."""
+import json
+from datetime import datetime,timedelta,timezone
+from math import isfinite
+from pathlib import Path
+from urllib.parse import urlsplit
+from ttbt_ledger import load,parse_time,timestamp
+from ttbt_links import unlinked
+from ttbt_pulse_daily import TZ
+from ttbt_rich import NAME,save
+
+# Picks on BlinQ from 22 December 2026, chosen on 2024 and checked on 2025 (README).
+# From 24 December the floor is 1.50. What the lower floor alone would add goes to the LOCKS card.
+RULE = dict(name='p72-m60-o150',probability=.72,market=.60,odds=1.50)
+LOW = dict(RULE,name='p72-m60-o140',odds=1.40)
+# Private: the 60 % market condition leaves almost nothing above 1.50, this measures a looser one.
+WIDE = dict(RULE,name='p72-m50-o150',market=.50)
+# Owner-approved public TOP candidate; keep the two private comparators distinct.
+PUBLIC_WIDE = dict(WIDE,name='p72-m50-o150-public')
+# The former public rule. It runs on privately for comparison and stays the V4 shadow filter.
+OLD = dict(name='p60-o150',probability=.60,market=0,odds=1.50)
+UNLINKED_REVIEW = 50    # settled unlinked picks of the public rule before blocking is judged
+REVIEW = 100       # settled picks of the new rule before it is judged
+MAX_DAILY = 100    # safety stop only, BlinQ tt_board accepts the same maximum
+
+
+SWITCH = datetime(2026,12,23,5,tzinfo=timezone.utc)    # comparison starts with the offer of 23 December
+FLOOR_SWITCH = datetime(2026,12,24,11,tzinfo=timezone.utc)    # the floor of 1.50
+PUBLIC_WIDE_SWITCH = datetime(2026,12,26,5,tzinfo=timezone.utc)  # 06:00 Bratislava, prospective only
+
+
+def public_rule(now):
+    return PUBLIC_WIDE if now>=PUBLIC_WIDE_SWITCH else RULE
+
+
+def verified_sk_quote(q):
+    """Only exact SK source contracts validated by existing quote collectors.
+
+    Tipsport currently supplies a .cz source; do not infer SK availability.
+    Add future SK bookmakers only when their collector verifies real SK prices.
+    """
+    sources = {'Niké SK': ('www.nike.sk','/tipovanie/zapas/'),
+               'Fortuna SK': ('www.ifortuna.sk','/stavkovanie/stolny-tenis/')}
+    target = sources.get(q.get('bookmaker'))
+    if q.get('provider')!='Pulse' or not target or not isinstance(q.get('source'),str):
+        return False
+    try:
+        url = urlsplit(q['source'])
+        return (url.scheme=='https' and url.netloc==target[0]
+                and url.path.startswith(target[1]) and len(url.path)>len(target[1]))
+    except ValueError:
+        return False
+
+
+def betting_day(moment):
+    """BlinQ counts days from 06:00 to 06:00 Bratislava, for the offer and for results."""
+    local = moment.astimezone(TZ)
+    return local.date()-timedelta(days=local.hour<6)
+
+
+def morning(moment):
+    """The morning offer is issued from 06:00 to 09:00. Any later pick is an addition with a notice."""
+    return 6<=moment.astimezone(TZ).hour<9
+
+
+def local_day(value):
+    return betting_day(parse_time(value))
+
+
+def qualifies(rule,probability,odds,side):
+    """Model floor, odds floor and the bookmaker's own favourite, its margin removed."""
+    return (probability>=rule['probability'] and odds[side]>=rule['odds']
+            and odds[1-side]/sum(odds)>=rule['market'])
+
+
+def books(pick,quotes,frozen,now):
+    """First price per bookmaker seen from the freeze until kickoff. The pick price is their mean.
+
+    Later movement of the same bookmaker is ignored and nothing changes after kickoff,
+    so the settled price is always a pre-match one. A bookmaker that would pull the
+    mean below the odds floor is left out for good, so a better later price cannot replace it.
+    """
+    # Newly issued public TOP contracts retain their original price and book.
+    # The legacy daily and private shadow book-mean rule remains untouched.
+    if pick.get('rule')==PUBLIC_WIDE['name'] or now>=parse_time(pick['start']):
+        return
+    floor = pick.get('floor',OLD['odds'])    # picks of the former rule keep theirs
+    rows = pick.setdefault('books',[dict(book=pick['quote']['bookmaker'],price=pick['price'],
+                                         observed=pick['quote']['observed'])])
+    for q in sorted(quotes,key=lambda q:(parse_time(q['observed']),q['bookmaker'])):
+        seen = parse_time(q['observed'])
+        if (q['provider']!='Pulse' or q['bookmaker'] in pick.get('skipped',[])
+                or any(r['book']==q['bookmaker'] for r in rows)
+                or not parse_time(frozen)-timedelta(minutes=10)<=seen<=now or seen<parse_time(pick['issued'])
+                or len(q['odds'])!=2 or not all(isfinite(x) and x>1 for x in q['odds'])):
+            continue
+        extra = dict(book=q['bookmaker'],price=q['odds'][pick['side']],observed=q['observed'])
+        mean = round(sum(r['price'] for r in [*rows,extra])/(len(rows)+1),2)
+        if mean>=floor:
+            rows.append(extra)
+            pick['price'] = mean
+        else:
+            pick.setdefault('skipped',[]).append(q['bookmaker'])
+
+
+def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
+    public_wide = daily and rule['name']==PUBLIC_WIDE['name']
+    if public_wide and now<PUBLIC_WIDE_SWITCH:
+        return prior
+    used = {i for batch in prior for i in batch['eligible']}
+    today = betting_day(now)
+    taken = sum(len(b['picks']) for b in prior if local_day(b['frozen'])==today)
+    if daily and taken>=MAX_DAILY:
+        return prior
+    ranked = []
+    for i,p in forecasts.items():
+        r = cards.get(i)
+        if (i in used or not r or r[7]!='scheduled' or r[1]!=p['start'] or
+                r[8:10]!=p['ids'] or parse_time(p['start'])<=now+timedelta(minutes=5)):
+            continue
+        if daily and local_day(p['start'])!=today:
+            continue
+        prices = [q for q in p['quotes'] if q['provider']=='Pulse'
+                  and parse_time(p['issued'])<=parse_time(q['observed'])<=now
+                  and now-parse_time(q['observed'])<=timedelta(minutes=10)
+                  and len(q['odds'])==2 and all(isfinite(x) and x>1 for x in q['odds'])]
+        if daily:
+            confidence = max(p['match_a'],1-p['match_a'])
+            prices = [q for q in prices if qualifies(rule,confidence,q['odds'],int(p['match_a']<.5))]
+            if public_wide:
+                prices = [q for q in prices if verified_sk_quote(q)
+                          and parse_time(q['observed'])>=PUBLIC_WIDE_SWITCH]
+        if prices:
+            quote = min(prices,key=lambda q:(parse_time(q['observed']),q['bookmaker']))
+            ranked.append((max(p['match_a'],1-p['match_a']),i,quote))
+    ranked.sort(key=lambda t:(-t[0],t[1]))
+    picks = {}
+    limit = (len(ranked)+10)//20
+    if daily:
+        limit = MAX_DAILY-taken
+    for confidence,i,q in ranked[:limit]:
+        p = forecasts[i]
+        side = int(p['match_a']<.5)
+        picks[i] = dict(start=p['start'],players=p['players'],ids=p['ids'],issued=p['issued'],
+                        side=side,probability=confidence,quote=q,price=q['odds'][side])
+        if daily:
+            picks[i]['rank'] = taken+len(picks)
+            picks[i]['added'] = taken>0 or not morning(now)
+            picks[i]['floor'] = rule['odds']
+            if public_wide:
+                picks[i]['rule'] = rule['name']
+                picks[i]['books'] = [dict(book=q['bookmaker'],price=q['odds'][side],observed=q['observed'])]
+    if ranked:
+        batch = dict(frozen=now.isoformat(),eligible=[i for _,i,_ in ranked],picks=picks)
+        if public_wide:
+            batch['rule'] = rule['name']
+        prior.append(batch)
+    return prior
+
+
+def outcome(i,p,cards,now):
+    """Status and score of one pick from the official results."""
+    r = cards.get(i)
+    if not r or r[1]!=p['start'] or set(r[8:10])!=set(p['ids']):
+        return 'excluded',None
+    if r[7]!='final' or parse_time(r[10])>now:
+        return 'pending',None
+    score = r[4:6] if r[8:10]==p['ids'] else r[4:6][::-1]
+    if max(score)==3 and min(score) in (0,1,2) and parse_time(r[10])>parse_time(p['start']):
+        return ('won' if score[p['side']]==3 else 'lost'),score
+    return 'excluded',score
+
+
+def summary(batches,cards,now):
+    items = []
+    for batch in batches:
+        for i,p in batch['picks'].items():
+            status,score = outcome(i,p,cards,now)
+            profit = {'won':p['price']-1,'lost':-1}.get(status)
+            items.append(dict(**p,frozen=batch['frozen'],status=status,profit=profit,score=score))
+    settled = [p for p in items if p['profit'] is not None]
+    n = len(settled)
+    profit = sum(p['profit'] for p in settled)
+    wins = sum(p['status']=='won' for p in settled)
+    return dict(eligible=sum(len(b['eligible']) for b in batches),n=n,wins=wins,
+                pending=sum(p['status']=='pending' for p in items),
+                hit=wins/n if n else None,roi=profit/n if n else None,profit=profit,
+                items=sorted(items,key=lambda p:p['start'],reverse=True))
+
+
+def daily_summary(batches,cards,now):
+    result = {}
+    for limit in (3,5,None):
+        subset = [dict(b,picks={i:p for i,p in b['picks'].items() if limit is None or p['rank']<=limit}) for b in batches]
+        report = summary(subset,cards,now)
+        items = report['items']
+        report['today'] = sum(local_day(p['frozen'])==betting_day(now) for p in items)
+        report['avg'] = sum(p['price'] for p in items)/len(items) if items else None
+        result[str(limit or 'all')] = report
+    return result
+
+
+def measure_links(root,batches,forecasts,cards,now):
+    """Score unlinked picks apart from the others. Private: it never changes or stops the offer.
+
+    The mark is set once, before kickoff, and kept outside the picks, which are published.
+    """
+    path = root/NAME/'links.json'
+    marks = load(path)['linked'] if path.exists() else {}
+    fresh = {i:p for prior in batches.values() for b in prior for i,p in b['picks'].items()
+             if i not in marks and i in forecasts and parse_time(p['start'])>now}
+    apart = unlinked(root,fresh,cards,now)
+    marks.update({i:i not in apart for i in fresh})
+    rules = {}
+    for name,prior in batches.items():
+        rules[name] = {}
+        for label,value in (('linked',True),('unlinked',False)):
+            part = [dict(b,picks={i:p for i,p in b['picks'].items() if marks.get(i) is value}) for b in prior]
+            report = summary(part,cards,now)
+            rules[name][label] = {k:report[k] for k in ('n','wins','pending','hit','roi','profit')}
+    save(path,dict(review_after=UNLINKED_REVIEW,rules=rules,linked=marks))
+    print('Unlinked picks, measured only',rules)
+
+
+def update(root,now):
+    folder = root/NAME
+    path = folder/'top5.json'
+    batches = freeze(load(path) if path.exists() else [],load(folder/'forecasts.json'),
+                     load(root/'official.json'),now)
+    save(path,batches)
+    daily_path = folder/'daily150.json'
+    old_path = folder/'old-rule.json'
+    forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
+    issued = load(daily_path) if daily_path.exists() else []
+    # Private historical fallbacks may copy legacy public batches, never
+    # the distinct public WIDE policy.
+    legacy_issued = [b for b in issued if b.get('rule')!=PUBLIC_WIDE['name']]
+    former = load(old_path) if old_path.exists() else json.loads(json.dumps(legacy_issued))
+    low_path,wide_path = folder/'rule-140.json',folder/'rule-wide.json'
+    low = load(low_path) if low_path.exists() else json.loads(json.dumps(legacy_issued))
+    wide = load(wide_path) if wide_path.exists() else []
+    score = {}
+    batches_by_rule = {}
+    for path,prior,rule,since in ((daily_path,issued,public_rule(now),FLOOR_SWITCH),(old_path,former,OLD,SWITCH),
+                                  (low_path,low,LOW,SWITCH),(wide_path,wide,WIDE,FLOOR_SWITCH)):
+        daily = freeze(prior,forecasts,cards,now,daily=True,rule=rule)
+        for batch in daily:
+            for i,p in batch['picks'].items():
+                if i in forecasts:
+                    books(p,forecasts[i]['quotes'],batch['frozen'],now)
+        save(path,daily)
+        if path==daily_path:
+            # Keep the same public daily ledger for the board and its history.
+            # Use explicit batch policy markers (not date guessing) to split
+            # the report even if the deploy occurred after the cutover.
+            groups = ((RULE,[b for b in daily if b.get('rule')!=PUBLIC_WIDE['name']],FLOOR_SWITCH),
+                      (PUBLIC_WIDE,[b for b in daily if b.get('rule')==PUBLIC_WIDE['name']],PUBLIC_WIDE_SWITCH))
+        else:
+            groups = ((rule,daily,since),)
+        for group_rule,group,group_since in groups:
+            if group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH and not group:
+                continue
+            batches_by_rule[group_rule['name']] = group
+            fresh = [b for b in group if parse_time(b['frozen'])>=group_since]
+            score[group_rule['name']] = {k:v for k,v in summary(fresh,cards,now).items() if k!='items'}
+    save(folder/'rule-score.json',dict(since=SWITCH.isoformat(),review_after=REVIEW,rules=score))
+    print('Rules since the switch',score)
+    try:
+        measure_links(root,batches_by_rule,forecasts,cards,now)
+    except Exception as e:    # private measurement must not stop the offer
+        print('::warning::Unlinked picks not measured:',type(e).__name__)
+    print(summary(batches,load(root/'official.json'),now))
+
+
+if __name__=='__main__':
+    update(Path('state/elite'),timestamp())

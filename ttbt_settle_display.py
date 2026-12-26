@@ -1,0 +1,110 @@
+"""Refresh only tournaments with open TT display picks. No odds API."""
+from datetime import timedelta
+from pathlib import Path
+import re
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import urlopen
+from ttbt import parse_time
+from ttbt_elite_live import ingest
+from ttbt_official_elite import SOURCE,WARSAW,list_tournaments
+from ttbt_rich import NAME,load
+from ttbt_table import render,timestamp
+
+
+def pending(batches,cards,now):
+    targets={}
+    for b in batches:
+        for uid,p in b['picks'].items():
+            r=cards.get(uid)
+            start=parse_time(p['start'])
+            if not r or r[7]!='scheduled' or r[1]!=p['start'] or set(r[8:10])!=set(p['ids']):
+                continue
+            if not timedelta(minutes=15)<=now-start<=timedelta(days=3):
+                continue
+            m=re.fullmatch(r'official-elite:(\d+):\d+',uid)
+            if not m or r[11]!=SOURCE+m[1]:
+                raise ValueError('unexpected tournament')
+            targets[uid]=(m[1],start.astimezone(WARSAW).date())
+    return targets
+
+
+def fetch(url,dest):
+    for attempt in range(2):
+        time.sleep(2+attempt*5)
+        try:
+            with urlopen(url,timeout=12) as res:
+                raw=res.read(2000001)
+            if len(raw)>2000000:
+                raise ValueError('oversized response')
+            dest.write_bytes(raw)
+            return raw.decode('utf-8-sig')
+        except OSError as exc:
+            if attempt or isinstance(exc,HTTPError) and exc.code in (403,429):
+                raise
+
+
+def upcoming(forecasts,cards,now,horizon=timedelta(hours=6),winners=()):
+    """Tournaments of qualifying forecasts that an hourly board can still price.
+
+    The bookmaker link needs an official schedule row at most two hours old.
+    Winner predictions are rated by V5, so they count whatever V3 says.
+    """
+    targets={}
+    for uid,p in forecasts.items():
+        r=cards.get(uid)
+        start=parse_time(p['start'])
+        if (not r or r[7]!='scheduled' or r[1]!=p['start'] or set(r[8:10])!=set(p['ids'])
+                or max(p['match_a'],1-p['match_a'])<.60 and uid not in winners or not now<start<=now+horizon):
+            continue
+        m=re.fullmatch(r'official-elite:(\d+):\d+',uid)
+        if not m or r[11]!=SOURCE+m[1]:
+            raise ValueError('unexpected tournament')
+        targets[uid]=(m[1],start.astimezone(WARSAW).date())
+    return targets
+
+
+def collect(elite,targets):
+    with tempfile.TemporaryDirectory() as temp:
+        folder=Path(temp)
+        found=set()
+        requested=set()
+        for key,day in sorted(set(targets.values())):
+            for d in (day,day-timedelta(days=1)):
+                if key in found:
+                    break
+                if d in requested:
+                    continue
+                requested.add(d)
+                raw=fetch(SOURCE.split('?')[0]+f'?ttes_mod_date={d}',folder/f'day-{d}-1.html')
+                found.update(list_tournaments(raw))
+            if key not in found:
+                raise ValueError('missing tournament listing')
+            if not (folder/f'event-{key}.html').exists():
+                fetch(SOURCE+key,folder/f'event-{key}.html')
+        return ingest(elite,folder)
+
+
+def refresh(root):
+    elite=root/'elite'
+    batches=load(elite/NAME/'daily150.json')
+    winners=elite/NAME/'winners.json'
+    if winners.exists():
+        batches=[*batches,dict(picks=load(winners))]
+    cards=load(elite/'official.json')
+    targets=pending(batches,cards,timestamp())
+    print('Eligible for settlement',len(targets))
+    if not targets:
+        return
+    updated=collect(elite,targets)
+    now=timestamp()
+    render(root,root/'TTBT.html',now)
+    overdue=[i for i in targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
+    print('Overdue',len(overdue))
+    if overdue:
+        (root.parent/'tt-overdue').touch()
+
+
+if __name__=='__main__':
+    refresh(Path('state'))

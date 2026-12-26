@@ -1,0 +1,54 @@
+name: TTBT Pulse archive
+# Manual: one job for all table tennis data PulseScore holds. Private rows only, no forecast, pick or BlinQ change.
+on:
+  workflow_dispatch:
+    inputs:
+      books:
+        description: Bookmakers separated by commas, empty = all
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-pulse-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private state
+        id: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Read everything
+        env:
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          BOOKS: ${{ inputs.books }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_pulse_archive.py "$BOOKS"
+      - name: Save privately
+        if: always() && steps.state.outcome == 'success'
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          test -d pulse-archive || exit 0
+          git config user.name github-actions
+          git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
+          git add pulse-archive
+          git diff --cached --quiet && exit 0
+          git commit -m "Pulse archive"
+          for i in 1 2 3 4; do bash ../scripts/private-git.sh push origin HEAD:ttbt-state && exit 0; sleep 5; bash ../scripts/private-git.sh pull --rebase origin ttbt-state; done
+          exit 1

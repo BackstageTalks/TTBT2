@@ -1,0 +1,123 @@
+"""LOCKS, the winner predictions of the day: the surest V5 probabilities, without an odds condition. No Pulse request.
+
+Every pick that meets the TOP rule except its odds floor of 1.50 is added on top of the daily limit.
+
+Fixtures come from the V3 forecasts, which the picks at odds keep using. V5 rates them at the freeze.
+Frozen once, before kickoff, and never ranked by price. Prices are attached for information only:
+the first one per bookmaker seen before kickoff. No units and no ROI are computed.
+"""
+from collections import Counter
+from datetime import datetime,time,timedelta
+from math import isfinite
+from pathlib import Path
+import ttbt_elite_v5 as v5
+from ttbt_ledger import load,parse_time,timestamp
+from ttbt_pulse_daily import TZ
+from ttbt_links import unlinked
+from ttbt_rich import NAME,save
+from ttbt_top5 import betting_day,outcome
+
+MINIMUM = .72    # model probability
+DAILY = 10       # surest predictions a day, picks below the TOP odds come on top
+LATEST = time(21,30)    # Bratislava start; the evening boards still price it and people are awake
+PER_PLAYER = 2   # predictions a day with the same player, so one misrated player cannot spoil the day
+
+
+def today_count(prior,today):
+    return sum(betting_day(parse_time(p['frozen']))==today for p in prior.values())
+
+
+def add_low(prior,low,top,cards,now):
+    """Upcoming picks of the 1.40 rule that TOP did not take. V3 chose them, so they carry its version."""
+    today = betting_day(now)
+    for i,p in low.items():
+        r,start = cards.get(i),parse_time(p['start'])
+        if (i in prior or i in top or not r or r[7]!='scheduled' or r[1]!=p['start'] or r[8:10]!=p['ids']
+                or start<=now+timedelta(minutes=5) or betting_day(start)!=today):
+            continue
+        prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model='elite-v3-01',low=True,
+                        rank=today_count(prior,today)+1,frozen=now.isoformat(),books=[])
+    return prior
+
+
+def freeze(prior,forecasts,cards,now,rate,apart=lambda rows:set(),top=()):
+    """Fill the current betting day up to its limit with the surest upcoming forecasts.
+
+    rate returns the probability of the first player for every fixture it is given.
+    apart returns fixtures of players without common opponents. The public picks keep them, because
+    there the bookmaker has to agree. Here nothing else checks the model, so they are left out.
+    """
+    today = betting_day(now)
+    taken = sum(betting_day(parse_time(p['frozen']))==today and not p.get('low') for p in prior.values())
+    rank = today_count(prior,today)
+    if taken>=DAILY:
+        return prior
+    latest = datetime.combine(today,LATEST,TZ)
+    ready = {}
+    for i,p in forecasts.items():
+        r,start = cards.get(i),parse_time(p['start'])
+        if (i not in prior and i not in top and r and r[7]=='scheduled' and r[1]==p['start']
+                and r[8:10]==p['ids'] and start>now+timedelta(minutes=5) and betting_day(start)==today and start<=latest):
+            ready[i] = p
+    chance = rate(ready) if ready else {}
+    sure = {i:max(q,1-q) for i,q in chance.items() if max(q,1-q)>=MINIMUM}
+    skipped = apart({i:ready[i] for i in sure}) if sure else set()
+    ranked = sorted((i for i in sure if i not in skipped),key=lambda i:(-sure[i],i))
+    seen = Counter(x for p in prior.values() if betting_day(parse_time(p['frozen']))==today for x in p['ids'])
+    for i in ranked:
+        p = ready[i]
+        if taken==DAILY:
+            break
+        if any(seen[x]>=PER_PLAYER for x in p['ids']):
+            continue
+        seen.update(p['ids'])
+        taken += 1
+        rank += 1
+        prior[i] = dict(start=p['start'],players=p['players'],ids=p['ids'],side=int(chance[i]<.5),
+                        probability=sure[i],model=v5.VERSION,rank=rank,issued=p['issued'],frozen=now.isoformat(),books=[])
+    return prior
+
+
+def books(p,quotes,now):
+    """First price of every bookmaker between the forecast and kickoff. It never changes later."""
+    for q in sorted(quotes,key=lambda q:(parse_time(q['observed']),q['bookmaker'])):
+        seen = parse_time(q['observed'])
+        if (q['provider']=='Pulse' and parse_time(p['issued'])<=seen<=now and seen<parse_time(p['start'])
+                and len(q['odds'])==2 and all(isfinite(x) and x>1 for x in q['odds'])
+                and all(b['book']!=q['bookmaker'] for b in p['books'])):
+            p['books'].append(dict(book=q['bookmaker'],price=q['odds'][p['side']]))
+
+
+def report(picks,cards,now):
+    """Rows for the board, with verified results, and the hit rate."""
+    items = []
+    for i,p in picks.items():
+        status,score = outcome(i,p,cards,now)
+        items.append(dict(p,status=status,score=score))
+    n = sum(p['status'] in ('won','lost') for p in items)
+    wins = sum(p['status']=='won' for p in items)
+    return dict(n=n,wins=wins,pending=sum(p['status']=='pending' for p in items),hit=wins/n if n else None,
+                items=sorted(items,key=lambda p:p['start'],reverse=True))
+
+
+def update(root,now):
+    folder = root/NAME
+    path = folder/'winners.json'
+    forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
+    issued = lambda name:{i:p for b in (load(folder/name) if (folder/name).exists() else []) for i,p in b['picks'].items()}
+    top = issued('daily150.json')
+    picks = freeze(load(path) if path.exists() else {},forecasts,cards,now,
+                   lambda rows:v5.predict(root,rows,now),lambda rows:unlinked(root,rows,cards,now),top)
+    add_low(picks,issued('rule-140.json'),top,cards,now)
+    for i,p in picks.items():
+        if i in forecasts:
+            books(p,forecasts[i]['quotes'],now)
+    save(path,picks)
+    # The first picks, before the switch, were made by V3 and carry no model.
+    for name in ('elite-v3-01',v5.VERSION):
+        part = {i:p for i,p in picks.items() if p.get('model','elite-v3-01')==name}
+        print('Winner predictions',name,{k:v for k,v in report(part,cards,now).items() if k!='items'})
+
+
+if __name__=='__main__':
+    update(Path('state/elite'),timestamp())

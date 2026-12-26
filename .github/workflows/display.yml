@@ -1,0 +1,35 @@
+name: BlinQ TT display
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["TTBT daily research", "TTBT TT settlement", "TTBT TT hourly"]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  id-token: write
+concurrency: ttbt-display
+jobs:
+  publish:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == 'BackstageTalks/TTBT2' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'workflow_dispatch'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private state
+        id: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh display
+      - run: |
+          source scripts/quiet.sh
+          python3 ttbt_display.py
+      - if: failure()
+        run: |
+          source scripts/quiet.sh
+          echo "::error::TT display upload or readback failed"

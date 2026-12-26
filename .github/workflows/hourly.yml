@@ -1,0 +1,133 @@
+name: TTBT TT hourly
+# The external cron owns the time and frequency. One dispatch is one Pulse request, two when it has to be repeated. The cron names the bookmaker in `book`.
+# ttbt_budget.py is the only cap: a hard stop at 30,000 requests a month.
+# GitHub schedules proved unreliable, so each dispatch also settles results and starts a missing full run.
+on:
+  workflow_dispatch:
+    inputs:
+      book:
+        description: Bookmaker to read; auto is Niké in even hours and Tipsport in odd ones
+        type: choice
+        options: [auto, nike, tipsport]
+        default: auto
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+jobs:
+  hourly:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_DAILY == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private state
+        id: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          DATA_MODEL_REF: ${{ vars.DATA_MODEL_REF }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh models
+      - name: Reserve the most this run can spend before contacting provider
+        id: reserve
+        working-directory: state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READ_BOOK: ${{ inputs.book }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          git config user.name github-actions
+          git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
+          hour=$((10#$(TZ=Europe/Bratislava date +%H)))
+          full=$(TZ=Europe/Bratislava date +%F)-$((hour/6))
+          if test "$hour" -lt 18 && ! test -e "claims/$full"; then
+            # The full run reads the same board, so this dispatch spends nothing itself.
+            env -u SPORT_DATA_TOKEN gh workflow run daily.yml -R "$GITHUB_REPOSITORY" --ref main -f book="${READ_BOOK:-auto}"
+            echo "Started missing full run $full"
+            exit 0
+          fi
+          slot=$(TZ=Europe/Bratislava date +%F-h%H%M)
+          if test -e "claims/$slot"; then exit 0; fi
+          env -u SPORT_DATA_TOKEN python3 ../ttbt_budget.py claims "$slot"
+          echo "$GITHUB_RUN_ID" > "claims/$slot"
+          git add "claims/$slot"
+          git commit -m "Reserve $slot"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          echo "SLOT=$slot" >> "$GITHUB_ENV"
+          echo "BOOK=$(env -u SPORT_DATA_TOKEN python3 ../ttbt_keys.py)" >> "$GITHUB_ENV"
+          echo "active=true" >> "$GITHUB_OUTPUT"
+      - name: Collect Niké or Tipsport prices and add qualifying picks
+        if: steps.reserve.outputs.active == 'true'
+        env:
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+        run: |
+          source scripts/quiet.sh
+          mkdir capture
+          # A failed read is reported at the end, after the rest is saved.
+          python3 ttbt_hourly.py || touch board-failed
+          python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
+          python3 ttbt_top5.py
+          python3 ttbt_winners.py || echo "::warning::Winner predictions unavailable"
+          timeout 60 python3 ttbt_elite_v4.py || echo "::warning::V4 shadow unavailable"
+          timeout 120 python3 ttbt_elite_v5.py || echo "::warning::V5 shadow unavailable"
+          timeout 240 python3 ttbt_elite_v8.py || echo "::warning::V8 shadow unavailable"
+          timeout 60 python3 ttbt_overview.py || echo "::warning::Overview unavailable"
+          python3 ttbt_offer_totals.py state || echo "::warning::Market archive unavailable"
+      - name: Build private board
+        if: steps.reserve.outputs.active == 'true'
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_table.py
+      - name: Save prices and picks
+        if: steps.reserve.outputs.active == 'true'
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          git add TTBT.html TTBT.json elite claims distributions sets-points.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record $SLOT"
+            bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          fi
+      - name: Settle finished picks without Pulse
+        id: settle
+        if: always() && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_settle_display.py
+      - name: Save verified settlement privately
+        if: always() && steps.settle.outcome == 'success'
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh verified TT results"
+            bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          fi
+          test ! -f ../tt-overdue
+      - name: Report a failed read
+        if: always() && steps.reserve.outputs.active == 'true'
+        run: |
+          source scripts/quiet.sh
+          test ! -f board-failed
+      - if: failure()
+        run: |
+          source scripts/quiet.sh
+          echo "::error::TT prices, settlement or monthly budget failed"

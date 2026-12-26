@@ -1,0 +1,47 @@
+name: TTBT TT settlement
+on:
+  # Every external dispatch of hourly.yml settles too. An hourly schedule here would only use
+  # up to 1,500 of the 2,000 free Actions minutes of the account.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: ttbt-tt-settlement
+jobs:
+  settle:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_DAILY == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private state
+        id: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Check official score
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_settle_display.py
+      - name: Persist against latest state
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh verified TT results"
+            bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          fi
+          test ! -f ../tt-overdue
+      - if: failure()
+        run: |
+          source scripts/quiet.sh
+          echo "::error::TT score refresh failed or results overdue"
