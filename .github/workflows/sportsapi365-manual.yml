@@ -62,7 +62,7 @@ jobs:
           python -m unittest discover -v
       - name: Check coverage
         env:
-          SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.TTBT_RAPIDAPI_KEY }}
+          SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
         shell: bash
         run: |
           source scripts/quiet.sh
