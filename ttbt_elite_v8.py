@@ -5,6 +5,7 @@ Private comparison on identical fixtures and prices. It never issues a pick, cha
 forecast or calls Pulse. Inference needs only the standard library; training is in ttbt_elite_v8_train.py.
 """
 from collections import defaultdict
+from datetime import timedelta
 from math import log
 from pathlib import Path
 import ttbt_elite_v5 as v5
@@ -28,10 +29,16 @@ def totals(scores,a,b):
     return sum(x for x,_ in scores),sum(y for _,y in scores)
 
 
+def points_ready(start,end):
+    return start+timedelta(hours=1)<=end
+
+
 def point_weights(played,detail,day,half_life):
     won = defaultdict(float)
     end = v5.midnight(day)
     for m,start in played:
+        if not points_ready(start,end):
+            continue
         t = totals(detail[m.identity][1],m.sets_a,m.sets_b)
         if t:
             w = .5**((end-start).total_seconds()/86400/half_life)
