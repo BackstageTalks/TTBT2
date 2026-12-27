@@ -30,6 +30,23 @@ def pending(batches,cards,now):
     return targets
 
 
+def independent_pending(elite,cards,now):
+    """Match the independent Elo rows rendered by ttbt_table without issuing picks."""
+    targets={}
+    for path in sorted((elite/'independent').glob('*.json')):
+        picks={}
+        for uid,p in load(path).items():
+            card=cards.get(uid)
+            if not card or card[7]!='scheduled' or card[8:10]!=p['ids']:
+                continue
+            if card[1]!=p['start'] or card[11]!=p.get('source') or not p.get('issued'):
+                continue
+            if parse_time(p['issued'])<parse_time(p['start']):
+                picks[uid]=p
+        targets.update(pending([dict(picks=picks)],cards,now))
+    return targets
+
+
 def fetch(url,dest):
     for attempt in range(2):
         time.sleep(2+attempt*5)
@@ -93,14 +110,17 @@ def refresh(root):
     if winners.exists():
         batches=[*batches,dict(picks=load(winners))]
     cards=load(elite/'official.json')
-    targets=pending(batches,cards,timestamp())
+    checked=timestamp()
+    targets=pending(batches,cards,checked)
+    issued_targets=set(targets)
+    targets.update(independent_pending(elite,cards,checked))
     print('Eligible for settlement',len(targets))
     # Also reconcile already-imported official finals against the derived board.
     # This never freezes new picks or changes any issued forecast ledger.
     updated=collect(elite,targets) if targets else cards
     now=timestamp()
     render(root,root/'TTBT.html',now,only_if_changed=True)
-    overdue=[i for i in targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
+    overdue=[i for i in issued_targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
     print('Overdue',len(overdue))
     if overdue:
         (root.parent/'tt-overdue').touch()
