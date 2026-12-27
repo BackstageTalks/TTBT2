@@ -6,7 +6,7 @@ set -eu -o pipefail
 [[ "${GITHUB_REF:-}" == refs/heads/main ]]
 [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "${GITHUB_EVENT_NAME:-}" == workflow_run ]]
 test ! -e state
-if [[ "${1:-}" == models ]]; then
+if [[ "${1:-}" == models || "${1:-}" == template ]]; then
   [[ "${DATA_MODEL_REF:-}" == 1127d10926bdda5d112a6508a2e29ceec5f63b15 ]]
 fi
 if [[ "${1:-}" == display ]]; then
@@ -26,13 +26,18 @@ git -C state remote add origin "https://github.com/${DATA_REPO}.git"
   git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
   test -s history.json
 )
-if [[ "${1:-}" == models ]]; then
-  # Only the approved immutable private main snapshot can supply models.
+if [[ "${1:-}" == models || "${1:-}" == template ]]; then
+  # Only the approved immutable private main snapshot can supply runtime assets.
   (
     cd state
     bash ../scripts/private-git.sh fetch --depth=1 origin "$DATA_MODEL_REF"
     [[ "$(git rev-parse FETCH_HEAD)" == "$DATA_MODEL_REF" ]]
   )
+  mkdir table
+  git -C state show "FETCH_HEAD:table/preview.html" > table/preview.html
+  [[ "$(git hash-object table/preview.html)" == a1c7558fd7eaf15ea57ef4474898c9d52b876bc7 ]]
+fi
+if [[ "${1:-}" == models ]]; then
   mkdir reports
   for f in czech-top.json v2.json elite-v3-01.json elite-v4-01.json elite-v5-01.json elite-v6-01.json elite-v7-01.json elite-v8-01.json; do
     git -C state show "FETCH_HEAD:reports/$f" > "reports/$f"

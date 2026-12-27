@@ -95,11 +95,11 @@ def refresh(root):
     cards=load(elite/'official.json')
     targets=pending(batches,cards,timestamp())
     print('Eligible for settlement',len(targets))
-    if not targets:
-        return
-    updated=collect(elite,targets)
+    # Also reconcile already-imported official finals against the derived board.
+    # This never freezes new picks or changes any issued forecast ledger.
+    updated=collect(elite,targets) if targets else cards
     now=timestamp()
-    render(root,root/'TTBT.html',now)
+    render(root,root/'TTBT.html',now,only_if_changed=True)
     overdue=[i for i in targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
     print('Overdue',len(overdue))
     if overdue:

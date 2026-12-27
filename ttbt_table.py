@@ -19,6 +19,20 @@ def profile(name, key, directory, profiles):
     return dict(name=entry.get("name") or name,image=image,country=entry.get("country"))
 
 
+def official_score(card, ids, now):
+    """Project only a verified final observed after kickoff and no later than now."""
+    if card[7] != "final" or not parse_time(card[1]) < parse_time(card[10]) <= now:
+        return None
+    score = card[4:6]
+    if not all(type(x) is int for x in score) or sorted(score) not in ([0,3],[1,3],[2,3]):
+        return None
+    if ids == card[8:10]:
+        return score
+    if ids == card[8:10][::-1]:
+        return score[::-1]
+    return None
+
+
 def build(root,now):
     day = now.astimezone(TZ).date()
     directory = root/"players"
@@ -41,7 +55,7 @@ def build(root,now):
                 continue
             rows[key]=dict(league="PL",start=p["start"],people=[person(n,i) for n,i in zip(p["players"],p["ids"])],
                 probability=p["match_a"],issued=p["issued"],source=p["source"],top=False,
-                score=card[4:6] if card[7]=="final" else None,model="Elo · bez kurzov")
+                score=official_score(card,p["ids"],now),model="Elo · bez kurzov")
     for folder,league in [(root,"CZ"),(root/"elite","PL")]:
         finals=load(folder/"history.json")
         for path in sorted((folder/"issues").glob("*/*.json")):
@@ -71,7 +85,7 @@ def build(root,now):
                 final=finals.get(item["event_id"])
                 score=final[4:6] if final and final[1:4]==[item["start_utc"],*names] else None
                 if card and card[7]=="final":
-                    score=card[4:6] if ids==card[8:10] else card[4:6][::-1]
+                    score=official_score(card,ids,now)
                 rows[key]=dict(league=league,start=item["start_utc"],people=[person(n,i) for n,i in zip(display,ids)],
                     probability=prob,top=item["decision"]=="issued",score=score,
                     model="TTBT · Pulse" if forecast else old.get("model","Bez predikcie"),
@@ -115,10 +129,22 @@ def build(root,now):
     return dict(daily150=fixed,top5=top5,winners=winners,schema="ttbt.offline.v1",generated=now.isoformat(),players=people,rows=sorted(rows.values(),key=lambda m:m["start"]))
 
 
-def render(root,dest,now):
-    payload=json.dumps(build(root,now),ensure_ascii=False,allow_nan=False).replace("<","\\u003c")
-    dest.with_suffix(".json").write_text(payload,encoding="utf8")
-    dest.write_text((HERE/"preview.html").read_text(encoding="utf8").replace("__DATA__",payload),encoding="utf8")
+def render(root,dest,now,only_if_changed=False):
+    data = build(root,now)
+    snapshot = dest.with_suffix(".json")
+    if only_if_changed and dest.is_file() and snapshot.is_file():
+        old = load(snapshot)
+        if {k:v for k,v in old.items() if k != "generated"} == {k:v for k,v in data.items() if k != "generated"}:
+            return False
+    # The verified private runtime template must be present before rewriting either output.
+    template = (HERE/"preview.html").read_text(encoding="utf8")
+    if template.count("__DATA__") != 1:
+        raise ValueError("invalid private preview template")
+    payload=json.dumps(data,ensure_ascii=False,allow_nan=False).replace("<","\\u003c")
+    html = template.replace("__DATA__",payload)
+    snapshot.write_text(payload,encoding="utf8")
+    dest.write_text(html,encoding="utf8")
+    return True
 
 
 if __name__=="__main__":

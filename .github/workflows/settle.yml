@@ -20,9 +20,10 @@ jobs:
         env:
           DATA_REPO: ${{ vars.DATA_REPO }}
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          DATA_MODEL_REF: ${{ vars.DATA_MODEL_REF }}
         run: |
           source scripts/quiet.sh
-          bash scripts/read-state.sh
+          bash scripts/read-state.sh template
       - name: Check official score
         run: |
           source scripts/quiet.sh

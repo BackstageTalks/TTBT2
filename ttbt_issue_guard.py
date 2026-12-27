@@ -1,0 +1,68 @@
+"""Private current-run issuance proof; no provider requests or changes to pick rules."""
+import hashlib
+import json
+from datetime import timedelta
+from pathlib import Path
+from ttbt_pulse_daily import timestamp,write_once
+from ttbt_ledger import load,parse_time
+from ttbt_rich import NAME,fresh_frozen_forecasts
+
+MARKER = 'issue-ready.json'
+
+
+def fingerprint(quote):
+    return hashlib.sha256(json.dumps(quote,sort_keys=True,separators=(',',':'),
+                                     ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
+
+
+def prepare(root,temp,now,refresh_started,scope=None):
+    """Call only after a successful authoritative refresh and before asking for prices."""
+    if refresh_started>now:
+        raise ValueError('official refresh is in the future')
+    forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    if scope is not None:
+        fresh.intersection_update(scope)
+    if fresh:
+        prior = {i:sorted({fingerprint(q) for q in forecasts[i]['quotes']}) for i in sorted(fresh)}
+        write_once(temp/MARKER,dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior))
+    return fresh
+
+
+def issue(root,temp,now,price_failed=False):
+    """New TOP needs new successful quotes. LOCKS only need current official fixtures."""
+    if not (temp/MARKER).exists():
+        return dict(official=0,priced=0)
+    proof = load(temp/MARKER)
+    began,refresh_started = map(parse_time,(proof['began'],proof['refresh_started']))
+    if not refresh_started<=began<=now or now-began>timedelta(minutes=12):
+        raise ValueError('expired or invalid issuance proof')
+    forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    fresh.intersection_update(proof['prior'])
+    quotes = {}
+    if not price_failed:
+        for i in sorted(fresh):
+            baseline = set(proof['prior'][i])
+            actual = [q for q in forecasts[i]['quotes']
+                      if began<=parse_time(q['observed'])<=now and fingerprint(q) not in baseline]
+            if actual:
+                quotes[i] = actual
+    if quotes:
+        from ttbt_top5 import update
+        update(root,now,eligible_quotes=quotes)
+    if fresh:
+        from ttbt_winners import update
+        try:
+            update(root,now,eligible_ids=fresh)
+        except Exception as exc:
+            # Keep the existing odds-independent LOCKS failure isolation.
+            print('::warning::Winner predictions unavailable',type(exc).__name__)
+    return dict(official=len(fresh),priced=len(quotes))
+
+
+if __name__=='__main__':
+    temp = Path('capture')
+    result = issue(Path('state/elite'),temp,timestamp(),
+                   price_failed=Path('board-failed').exists() or (temp/'unhealthy').exists())
+    print('Current-run issuance scope',result)

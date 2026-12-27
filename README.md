@@ -25,7 +25,8 @@ Configure only after code and data rights review and private-repository verifica
 - `DATA_REPO`: exact owner/repository name of the approved private data repository.
 - `DATA_MODEL_REF`: approved full commit SHA in that same private repository (pinned by the runtime loader) containing the original
   `reports/czech-top.json`, `reports/v2.json`, and `reports/elite-v3-01.json` through
-  `reports/elite-v8-01.json`. These are retrieved as runtime inputs, never committed here.
+  `reports/elite-v8-01.json`, plus `table/preview.html`. These are retrieved as private runtime inputs,
+  never committed here. Settlement loads only the pinned template, not the model reports.
 - `SPORT_DATA_TOKEN`: a fine-grained token restricted to the approved private data repositories
   and Contents read/write. It is injected only in the steps reading or writing those repositories.
 - Preserve the existing `TTBT_DAILY` setting and existing provider secret aliases. No new provider
@@ -38,7 +39,14 @@ Configure only after code and data rights review and private-repository verifica
 The externally owned clock dispatches `hourly.yml`; daily and settlement actions do not add their own
 GitHub schedule. Monitor external dispatch success/age rather than adding a second competing clock.
 The private monthly claim branch is authoritative; a reservation must be pushed before Pulse
-collection. Retain the old provider budgets and concurrency groups. Run bulk research/coverage
+collection. A daily refresh must succeed, save frozen forecasts and verify at least one current
+priceable fixture before reserving or calling Pulse. A failed preflight leaves the full slot unclaimed
+for the next ordinary external dispatch; there is no immediate catch-up or extra quota.
+Daily and hourly new-issuance gates share the same private run-local official refresh proof.
+Public TOP and its private comparisons only consider accepted new quotes from that run.
+LOCKS remain odds-independent but require an exact fixture from the current successful official
+refresh. Settlement is independent of price collection and never freezes a new pick. Retain the old
+provider budgets and concurrency groups. Run bulk research/coverage
 manually, not concurrently with production state writers; separate research groups existed before
 the migration. No public artifacts are uploaded. Private command output and exceptions are
 discarded from the Actions console; exit status and UTC time are the operational diagnostics.

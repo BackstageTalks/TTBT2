@@ -13,6 +13,26 @@ from ttbt_pulse_daily import timestamp
 ROOT = Path('state/elite')
 
 
+def fresh_frozen_forecasts(cards, forecasts, now, observed_since=None):
+    """IDs with a verified, current official schedule and immutable pre-match forecast.
+
+    This is only a paid-request preflight, not a TOP or LOCKS selection rule.
+    A blank or stale official schedule must not spend a bookmaker request.
+    """
+    ready = set()
+    for uid, p in forecasts.items():
+        r = cards.get(uid)
+        if not r or r[0] != uid or r[7] != 'scheduled' or r[1] != p['start'] or r[8:10] != p['ids'] or r[8] == r[9]:
+            continue
+        start, seen, issued = map(parse_time, (r[1], r[10], p['issued']))
+        if (now-timedelta(hours=2) <= seen <= now
+                and (observed_since is None or observed_since <= seen)
+                and issued <= now
+                and now+timedelta(minutes=5) < start <= now+timedelta(days=1)):
+            ready.add(uid)
+    return ready
+
+
 def predict(root,now,audit=False):
     folder = root/NAME
     archive = load(folder/'history.json')

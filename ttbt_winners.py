@@ -100,15 +100,21 @@ def report(picks,cards,now):
                 items=sorted(items,key=lambda p:p['start'],reverse=True))
 
 
-def update(root,now):
+def update(root,now,eligible_ids=None):
     folder = root/NAME
     path = folder/'winners.json'
     forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
+    # LOCKS keep their odds-independent model; only the official schedule
+    # coverage of the current production refresh limits new issuance.
+    available = forecasts if eligible_ids is None else {i:p for i,p in forecasts.items() if i in eligible_ids}
     issued = lambda name:{i:p for b in (load(folder/name) if (folder/name).exists() else []) for i,p in b['picks'].items()}
     top = issued('daily150.json')
-    picks = freeze(load(path) if path.exists() else {},forecasts,cards,now,
+    picks = freeze(load(path) if path.exists() else {},available,cards,now,
                    lambda rows:v5.predict(root,rows,now),lambda rows:unlinked(root,rows,cards,now),top)
-    add_low(picks,issued('rule-140.json'),top,cards,now)
+    low = issued('rule-140.json')
+    if eligible_ids is not None:
+        low = {i:p for i,p in low.items() if i in eligible_ids}
+    add_low(picks,low,top,cards,now)
     for i,p in picks.items():
         if i in forecasts:
             books(p,forecasts[i]['quotes'],now)

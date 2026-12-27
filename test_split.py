@@ -66,9 +66,10 @@ class SplitSecurity(unittest.TestCase):
         env = dict(os.environ, GITHUB_REPOSITORY="BackstageTalks/TTBT2",GITHUB_REF="refs/heads/main",
                    GITHUB_EVENT_NAME="workflow_dispatch",DATA_MODEL_REF="0"*40)
         with tempfile.TemporaryDirectory() as tmp:
-            r = subprocess.run(["bash",str(ROOT/"scripts/read-state.sh"),"models"],cwd=tmp,env=env,capture_output=True)
-            self.assertNotEqual(r.returncode,0)
-            self.assertFalse((Path(tmp)/"state").exists())
+            for mode in ("models","template"):
+                r = subprocess.run(["bash",str(ROOT/"scripts/read-state.sh"),mode],cwd=tmp,env=env,capture_output=True)
+                self.assertNotEqual(r.returncode,0)
+                self.assertFalse((Path(tmp)/"state").exists())
 
     def test_console_guard_hides_stdout_and_stderr_keeps_exit_status(self):
         script = str(ROOT/"scripts/quiet.sh")

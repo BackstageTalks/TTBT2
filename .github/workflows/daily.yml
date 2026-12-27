@@ -36,54 +36,39 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh models
-      - name: Reserve the most this run can spend before contacting provider
-        id: reserve
+      - name: Plan unclaimed slot without spending
+        id: plan
         working-directory: state
         env:
           READ_BOOK: ${{ inputs.book }}
-          DATA_REPO: ${{ vars.DATA_REPO }}
-          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
           source ../scripts/quiet.sh
           set -eu
-          git config user.name github-actions
-          git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
-          test -s history.json
-          echo "BOOK=$(env -u SPORT_DATA_TOKEN PYTHONPATH=.. python3 ../ttbt_keys.py)" >> "$GITHUB_ENV"
           slot=$(TZ=Europe/Bratislava date +%F)-$((10#$(TZ=Europe/Bratislava date +%H)/6))
           mkdir -p claims
           if test -e "claims/$slot"; then exit 0; fi
-          env -u SPORT_DATA_TOKEN PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot"
-          echo "$GITHUB_RUN_ID" > "claims/$slot"
-          git add "claims/$slot"
-          git commit -m "Reserve $slot"
-          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot"
+          book=$(PYTHONPATH=.. python3 ../ttbt_keys.py)
+          echo "BOOK=$book" >> "$GITHUB_ENV"
           echo "SLOT=$slot" >> "$GITHUB_ENV"
-          echo "slot=$slot" >> "$GITHUB_OUTPUT"
           echo "active=true" >> "$GITHUB_OUTPUT"
       - name: Refresh official Elite results and schedule
-        if: steps.reserve.outputs.active == 'true' && !contains(steps.reserve.outputs.slot, 'follow')
-        continue-on-error: true
+        if: steps.plan.outputs.active == 'true'
         id: official
         run: |
           source scripts/quiet.sh
           mkdir official-html
-          python3 -c 'from ttbt_elite_live import *; refresh(Path("state/elite"),Path("official-html"),dt.datetime.now(UTC))'
+          python3 -c 'from ttbt_elite_live import *; started=dt.datetime.now(UTC); Path("official-html/refresh-started").write_text(started.isoformat()); refresh(Path("state/elite"),Path("official-html"),started)'
       - name: Freeze independent forecasts before Pulse
-        if: steps.official.outcome == 'success'
+        if: steps.plan.outputs.active == 'true' && steps.official.outcome == 'success'
         id: independent
-        continue-on-error: true
         run: |
           source scripts/quiet.sh
           python3 ttbt_independent.py
-          failed=0
-          python3 ttbt_rich.py || (sleep 3 && python3 ttbt_rich.py) || failed=1
-          python3 ttbt_independent.py --v2 || (sleep 3 && python3 ttbt_independent.py --v2) || failed=1
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-          exit "$failed"
+          python3 ttbt_rich.py || (sleep 3 && python3 ttbt_rich.py)
+          python3 ttbt_independent.py --v2 || (sleep 3 && python3 ttbt_independent.py --v2)
       - name: Save independent forecasts privately
-        if: steps.independent.outputs.ready == 'true'
-        continue-on-error: true
+        if: steps.plan.outputs.active == 'true' && steps.independent.outcome == 'success'
         id: independent-save
         working-directory: state
         env:
@@ -94,26 +79,58 @@ jobs:
           git add elite
           git diff --cached --quiet || git commit -m "Save independent Elite predictions $SLOT"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+      - name: Check that fresh frozen fixtures can be priced
+        if: steps.plan.outputs.active == 'true' && steps.independent-save.outcome == 'success'
+        id: readiness
+        run: |
+          source scripts/quiet.sh
+          mkdir capture
+          python3 -c 'from ttbt_issue_guard import *; import os; ready=prepare(Path("state/elite"),Path("capture"),timestamp(),parse_time(Path("official-html/refresh-started").read_text())); print(len(ready)); print("ready="+str(bool(ready)).lower(), file=open(os.environ["GITHUB_OUTPUT"],"a"))'
+      - name: Reserve the most this run can spend before contacting paid provider
+        if: steps.readiness.outputs.ready == 'true'
+        id: reserve
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          set -eu
+          slot=$(TZ=Europe/Bratislava date +%F)-$((10#$(TZ=Europe/Bratislava date +%H)/6))
+          test "$slot" = "$SLOT"  # Never carry a forecast preflight across a reservation boundary.
+          if test -e "claims/$slot"; then exit 0; fi
+          env -u SPORT_DATA_TOKEN PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot"
+          echo "$GITHUB_RUN_ID" > "claims/$slot"
+          git add "claims/$slot"
+          git commit -m "Reserve $slot"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+          echo "active=true" >> "$GITHUB_OUTPUT"
       - name: Collect and score
         if: steps.reserve.outputs.active == 'true'
         env:
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
         run: |
           source scripts/quiet.sh
-          mkdir capture
           python3 ttbt_run.py
-          test "$BOOK" != tipsport || python3 ttbt_tipsport.py || echo "::warning::Tipsport prices unavailable"
+          test "$BOOK" != tipsport || python3 ttbt_tipsport.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
           python3 ttbt_offer_totals.py state
-          python3 ttbt_top5.py || (sleep 3 && python3 ttbt_top5.py)
-          python3 ttbt_winners.py || echo "::warning::Winner predictions unavailable"
+          python3 ttbt_issue_guard.py
           timeout 60 python3 ttbt_elite_v4.py || echo "::warning::V4 shadow unavailable"
           timeout 120 python3 ttbt_elite_v5.py || echo "::warning::V5 shadow unavailable"
           timeout 240 python3 ttbt_elite_v8.py || echo "::warning::V8 shadow unavailable"
           timeout 60 python3 ttbt_overview.py || echo "::warning::Overview unavailable"
+      - name: Build private board (including no-price days)
+        if: steps.plan.outputs.active == 'true'
+        run: |
+          source scripts/quiet.sh
           python3 ttbt_table.py
       - name: Save private results
-        if: steps.reserve.outputs.active == 'true'
+        if: steps.plan.outputs.active == 'true'
         working-directory: state
         env:
           DATA_REPO: ${{ vars.DATA_REPO }}
@@ -125,7 +142,7 @@ jobs:
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
       - name: Publish to BlinQ
         # A run dispatched by the hourly job does not trigger the display workflow by itself.
-        if: steps.reserve.outputs.active == 'true' && github.event_name == 'workflow_dispatch'
+        if: steps.plan.outputs.active == 'true' && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -135,7 +152,7 @@ jobs:
         if: steps.reserve.outputs.active == 'true'
         run: |
           source scripts/quiet.sh
-          test ! -f capture/unhealthy && test "${{ steps.official.outcome }}" != failure && test "${{ steps.independent.outcome }}" != failure && test "${{ steps.independent-save.outcome }}" != failure
+          test ! -f capture/unhealthy && test ! -f board-failed && test "${{ steps.official.outcome }}" != failure && test "${{ steps.independent.outcome }}" != failure && test "${{ steps.independent-save.outcome }}" != failure
       - if: failure()
         run: |
           source scripts/quiet.sh

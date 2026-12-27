@@ -222,15 +222,18 @@ def measure_links(root,batches,forecasts,cards,now):
     print('Unlinked picks, measured only',rules)
 
 
-def update(root,now):
+def update(root,now,eligible_quotes=None):
     folder = root/NAME
+    forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
+    # The production caller passes only quotes received in this successful run.
+    # Retain the former caller contract for private offline replays.
+    fresh = forecasts if eligible_quotes is None else {
+        i:dict(forecasts[i],quotes=qs) for i,qs in eligible_quotes.items() if i in forecasts}
     path = folder/'top5.json'
-    batches = freeze(load(path) if path.exists() else [],load(folder/'forecasts.json'),
-                     load(root/'official.json'),now)
+    batches = freeze(load(path) if path.exists() else [],fresh,cards,now)
     save(path,batches)
     daily_path = folder/'daily150.json'
     old_path = folder/'old-rule.json'
-    forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
     issued = load(daily_path) if daily_path.exists() else []
     # Private historical fallbacks may copy legacy public batches, never
     # the distinct public WIDE policy.
@@ -243,7 +246,7 @@ def update(root,now):
     batches_by_rule = {}
     for path,prior,rule,since in ((daily_path,issued,public_rule(now),FLOOR_SWITCH),(old_path,former,OLD,SWITCH),
                                   (low_path,low,LOW,SWITCH),(wide_path,wide,WIDE,FLOOR_SWITCH)):
-        daily = freeze(prior,forecasts,cards,now,daily=True,rule=rule)
+        daily = freeze(prior,fresh,cards,now,daily=True,rule=rule)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
@@ -261,8 +264,8 @@ def update(root,now):
             if group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH and not group:
                 continue
             batches_by_rule[group_rule['name']] = group
-            fresh = [b for b in group if parse_time(b['frozen'])>=group_since]
-            score[group_rule['name']] = {k:v for k,v in summary(fresh,cards,now).items() if k!='items'}
+            measured = [b for b in group if parse_time(b['frozen'])>=group_since]
+            score[group_rule['name']] = {k:v for k,v in summary(measured,cards,now).items() if k!='items'}
     save(folder/'rule-score.json',dict(since=SWITCH.isoformat(),review_after=REVIEW,rules=score))
     print('Rules since the switch',score)
     try:

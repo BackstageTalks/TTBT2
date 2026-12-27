@@ -75,8 +75,7 @@ jobs:
           # A failed read is reported at the end, after the rest is saved.
           python3 ttbt_hourly.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
-          python3 ttbt_top5.py
-          python3 ttbt_winners.py || echo "::warning::Winner predictions unavailable"
+          python3 ttbt_issue_guard.py
           timeout 60 python3 ttbt_elite_v4.py || echo "::warning::V4 shadow unavailable"
           timeout 120 python3 ttbt_elite_v5.py || echo "::warning::V5 shadow unavailable"
           timeout 240 python3 ttbt_elite_v8.py || echo "::warning::V8 shadow unavailable"
