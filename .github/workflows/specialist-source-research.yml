@@ -1,0 +1,95 @@
+name: TTBT specialist source research
+# Manual only. No picks, settlement, display, public artifacts or canonical TDB writes.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Dedicated TT provider (one key per run)
+        type: choice
+        options: [TTD, DSA, TTA]
+        required: true
+      max_calls:
+        description: Worst-case calls, including preflight (TTD <= 38; DSA/TTA <= 25)
+        type: string
+        required: true
+        default: '25'
+      confirmed_remaining:
+        description: Provider dashboard's currently included free calls remaining (minimum max_calls + 10)
+        type: string
+        required: true
+      confirm_free:
+        description: Correct dedicated TT key, included free quota and no paid overage confirmed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_SPECIALIST_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_free == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOURCE: ${{ inputs.provider }}
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_SPECIALIST_RESEARCH_ENABLED: ${{ vars.TTBT_SPECIALIST_RESEARCH_ENABLED }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read verified private TT state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Reserve worst-case calls privately before provider contact
+        id: reserve
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          CONFIRMED_REMAINING: ${{ inputs.confirmed_remaining }}
+          CONFIRM_FREE: ${{ inputs.confirm_free }}
+        run: |
+          source scripts/quiet.sh
+          CLAIM_DIR="$(env -u SPORT_DATA_TOKEN python3 ttbt_specialist_sources.py reserve)"
+          export CLAIM_DIR
+          bash scripts/save-specialist-research.sh reserve
+          printf 'claim_dir=%s\n' "$CLAIM_DIR" >> "$GITHUB_OUTPUT"
+      - name: Read bounded Table Tennis Data
+        if: steps.reserve.outcome == 'success' && inputs.provider == 'TTD'
+        env:
+          TTD: ${{ secrets.TTD }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_specialist_sources.py collect
+      - name: Read bounded DataSportAPI
+        if: steps.reserve.outcome == 'success' && inputs.provider == 'DSA'
+        env:
+          DSA: ${{ secrets.DSA }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_specialist_sources.py collect
+      - name: Read bounded Table Tennis API
+        if: steps.reserve.outcome == 'success' && inputs.provider == 'TTA'
+        env:
+          TTA: ${{ secrets.TTA }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_specialist_sources.py collect
+      - name: Verify and save complete or partial evidence privately
+        if: always() && steps.reserve.outcome == 'success'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+        run: |
+          source scripts/quiet.sh
+          env -u SPORT_DATA_TOKEN python3 ttbt_specialist_sources.py verify
+          bash scripts/save-specialist-research.sh complete
