@@ -34,8 +34,8 @@ def rate(job):
         end = v5.midnight(day)
         W *= .5**((day-last).days/half_life) if last else 1
         last = day
-        ready = [g for g in late if g[1]+timedelta(hours=1)<=end]
-        late = [g for g in late if g[1]+timedelta(hours=1)>end]+byday[day]
+        ready = [g for g in late if v8.points_ready(g[1],end)]
+        late = [g for g in late if not v8.points_ready(g[1],end)]+byday[day]
         for _,t,_,a,b,x,y in ready:
             f = .5**((end-t).total_seconds()/86400/half_life)
             W[names[a],names[b]] += x*f

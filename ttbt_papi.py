@@ -66,6 +66,14 @@ def event(row):
         sets=[list(s) for s in score['sets']],validation=row['validation'])
 
 
+def quote_id(match,book,market,line,at):
+    if isinstance(line,bool):
+        raise ValueError('boolean market line')
+    if isinstance(line,float) and line.is_integer():
+        line = int(line)
+    return '|'.join((match,book,str(market),str(line),at))
+
+
 def quote(key,match,p,known):
     """A two-sided price seen before the match, with an identity that includes its time."""
     at = parse_time(p['at'])
@@ -77,7 +85,7 @@ def quote(key,match,p,known):
             or not all(type(x) in (int,float) and math.isfinite(x) and x>1 for x in price)
             or not 0<=sum(1/x for x in price)-1<=MARGIN):
         raise ValueError('unproven price '+key)
-    return ('|'.join((key,p['book'],str(p['marketId']),str(p['line']),at.isoformat())),
+    return (quote_id(key,p['book'],p['marketId'],p['line'],at.isoformat()),
             dict(match=key,book=p['book'],family=p['family'],market=str(p['marketId']),line=p['line'],
                  outcomes=list(p['outcomeIds']),price=list(price),at=at.isoformat()))
 
@@ -131,7 +139,16 @@ def merge(layer,stage,sha,cards,points):
     new = {part:dict(layer.get(part,{})) for part in (*PARTS,'sources')}
     added = Counter({part:0 for part in PARTS})
     known,found = markets(),pairs(cards)
+    # Preserve the physical keys and provenance of previously imported layers.
+    existing = {}
+    for physical,q in new['quotes'].items():
+        logical = quote_id(q['match'],q['book'],q['market'],q['line'],q['at'])
+        if logical in existing:
+            raise ValueError('duplicate stored quote '+logical)
+        existing[logical] = physical
     def put(part,key,value):
+        if part=='quotes':
+            key = existing.get(key,key)
         if key not in new[part]:
             new[part][key] = dict(value,stage=sha)
             added[part] += 1

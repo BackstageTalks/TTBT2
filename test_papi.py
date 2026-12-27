@@ -68,6 +68,16 @@ class PapiTest(unittest.TestCase):
         self.refused(stage(changed),layer=layer)
         self.assertEqual(layer,before)
 
+    def test_equal_lines_keep_one_quote_even_on_legacy_replay(self):
+        layer,_ = merge(stage(row()))
+        k,q = layer['quotes'].popitem()
+        layer['quotes'][k.replace('|0|','|0.0|')] = q
+        r = row()
+        r['active_pairs'][0]['line'] = 0
+        self.assertEqual(merge(stage(r),layer)[0],layer)
+        r['active_pairs'][0]['price'] = [2.8,1.4]
+        self.refused(stage(r),layer=layer)
+
     def test_another_time_or_line_is_another_price(self):
         r = row()
         r['active_pairs'] += [dict(r['active_pairs'][0],at='2042-12-09T13:07:00+00:00',price=[2.58,1.47]),

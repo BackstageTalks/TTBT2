@@ -10,6 +10,16 @@ from ttbt_rich import NAME,load,save
 class V8(unittest.TestCase):
     setUp,write = V4.setUp,V4.write
 
+    def test_point_cutoff(self):
+        day = NOW.date()
+        end = v5.midnight(day)
+        m = v8.Match('late',day-timedelta(days=1),A,B,3,0,None,None)
+        for minutes,expected in [(30,False),(59,False),(60,True)]:
+            start = end-timedelta(minutes=minutes)
+            self.assertEqual(v8.points_ready(start,end),expected)
+            weights = v8.point_weights([(m,start)],{'late':(start,[(11,5)]*3)},day,30)
+            self.assertEqual(bool(weights),expected)
+
     def run_at(self,now):
         with patch.object(v8,'timestamp',return_value=now):
             v8.shadow(self.root,now)
