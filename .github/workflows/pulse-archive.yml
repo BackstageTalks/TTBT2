@@ -1,19 +1,28 @@
 name: TTBT Pulse archive
-# Manual: one job for all table tennis data PulseScore holds. Private rows only, no forecast, pick or BlinQ change.
+# Manual, bounded, private research only. No forecast, pick or BlinQ change.
 on:
   workflow_dispatch:
     inputs:
       books:
         description: Bookmakers separated by commas, empty = all
         default: ''
+      max_calls:
+        description: Maximum included calls reserved up front (1-500)
+        required: true
+        default: '100'
+        type: string
+      confirm_pro:
+        description: Current dedicated TT Pulse PRO access and included quota confirmed
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: ttbt-pulse-archive
+  group: ttbt-fortuna-daily
   cancel-in-progress: false
 jobs:
   archive:
-    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on'
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_PULSE_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_pro == true
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -28,27 +37,41 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh
-      - name: Read everything
+      - name: Reserve full worst-case cost privately and verify push
+        id: reserve
         env:
-          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
           BOOKS: ${{ inputs.books }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          CONFIRM_PRO: ${{ inputs.confirm_pro }}
         run: |
           source scripts/quiet.sh
-          python3 ttbt_pulse_archive.py "$BOOKS"
+          env -u SPORT_DATA_TOKEN python3 ttbt_pulse_recent.py reserve-legacy >&3
+          cd state
+          git add "research/pulse-recent/$GITHUB_RUN_ID/reservation.json"
+          git commit -m "Reserve bounded TT Pulse archive"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+      - name: Read bounded legacy feeds
+        if: steps.reserve.outcome == 'success'
+        env:
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_pulse_archive.py >&3
       - name: Save privately
-        if: always() && steps.state.outcome == 'success'
+        if: always() && steps.reserve.outcome == 'success'
         working-directory: state
         env:
           DATA_REPO: ${{ vars.DATA_REPO }}
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
           source ../scripts/quiet.sh
-          set -eu
-          test -d pulse-archive || exit 0
-          git config user.name github-actions
-          git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
-          git add pulse-archive
+          git add pulse-archive "research/pulse-recent/$GITHUB_RUN_ID"
           git diff --cached --quiet && exit 0
-          git commit -m "Pulse archive"
-          for i in 1 2 3 4; do bash ../scripts/private-git.sh push origin HEAD:ttbt-state && exit 0; sleep 5; bash ../scripts/private-git.sh pull --rebase origin ttbt-state; done
-          exit 1
+          git commit -m "Bounded TT Pulse archive"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"

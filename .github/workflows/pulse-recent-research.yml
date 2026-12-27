@@ -1,0 +1,89 @@
+name: TTBT recent Pulse results research
+# No schedule, no picks, no odds, no display, no canonical state mutation.
+on:
+  workflow_dispatch:
+    inputs:
+      book:
+        type: choice
+        options: [fortuna-sk, nike-sk, tipsport]
+        required: true
+      from_date:
+        description: Inclusive UTC date YYYY-MM-DD (within last 7 days)
+        required: true
+        type: string
+      to_date:
+        description: Inclusive UTC date YYYY-MM-DD (not future)
+        required: true
+        type: string
+      max_calls:
+        description: Charge worst-case request cap before contacting Pulse (1-500)
+        required: true
+        default: '100'
+        type: string
+      confirm_pro:
+        description: Current dedicated TT Pulse PRO access and included quota confirmed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+# Same state-writing lock as TT daily/hourly. Do not run legacy archive concurrently.
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_PULSE_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_pro == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read exact private state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Reserve full worst-case cost privately and verify push
+        id: reserve
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          BOOK: ${{ inputs.book }}
+          FROM_DATE: ${{ inputs.from_date }}
+          TO_DATE: ${{ inputs.to_date }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          CONFIRM_PRO: ${{ inputs.confirm_pro }}
+        run: |
+          source scripts/quiet.sh
+          env -u SPORT_DATA_TOKEN python3 ttbt_pulse_recent.py reserve >&3
+          cd state
+          git add "research/pulse-recent/$GITHUB_RUN_ID/reservation.json"
+          git commit -m "Reserve bounded TT Pulse research"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+      - name: Collect only TT results in reserved date window
+        if: steps.reserve.outcome == 'success'
+        env:
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_pulse_recent.py collect >&3
+      - name: Save partial or complete research privately without overwriting
+        if: always() && steps.reserve.outcome == 'success'
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          git add "research/pulse-recent/$GITHUB_RUN_ID"
+          git diff --cached --quiet && exit 0
+          git commit -m "Archive bounded TT Pulse research"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
