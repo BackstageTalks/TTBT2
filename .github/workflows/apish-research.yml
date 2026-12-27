@@ -1,0 +1,60 @@
+name: TTBT isolated historical research
+# Owner must confirm Billing shows auto-top-up disabled before enabling this gate.
+# Account preflight separately requires an explicit monthly hard cap <= 1000.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_ASH_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private archive
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Free account proof
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          ASH_L: ${{ secrets.ASH_L }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_apish_research.py reserve
+      - name: Reserve privately
+        id: reservation
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-apish-research.sh reserve
+      - name: Read historical results
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          ASH_L: ${{ secrets.ASH_L }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_apish_research.py collect
+      - name: Save privately
+        if: always() && steps.reservation.outcome == 'success'
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-apish-research.sh complete
