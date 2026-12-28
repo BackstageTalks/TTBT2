@@ -63,6 +63,8 @@ jobs:
       - name: Check coverage
         env:
           SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
+          RAPIDAPI_KEY_TTTBT: ${{ secrets.RAPIDAPI_KEY_TTTBT }}
         shell: bash
         run: |
           source scripts/quiet.sh
