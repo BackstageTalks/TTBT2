@@ -87,13 +87,20 @@ class SplitSecurity(unittest.TestCase):
             self.assertNotIn("github.event.repository.private",text,p)
             self.assertNotIn("git push",text,p)
             self.assertNotIn("git pull",text,p)
-            self.assertNotIn("schedule:",text,p)
+            if p.name == "settlement-watch.yml":
+                self.assertNotIn("secrets.",text,p)
+                self.assertNotIn("uses:",text,p)
+                self.assertIn("gh workflow run settle.yml",text,p)
+            else:
+                self.assertNotIn("schedule:",text,p)
             if "pull_request:" in text:
                 self.assertNotIn("secrets.",text,p)
                 self.assertNotIn("id-token: write",text,p)
             else:
                 self.assertIn("github.repository == 'BackstageTalks/TTBT2'",text,p)
                 self.assertIn("vars.SPORT_SPLIT_ENABLED == 'on'",text,p)
+            if p.name == "settlement-watch.yml":
+                continue  # No checkout, private commands or data in this metadata-only job.
             for run in text.split("run: |")[1:]:
                 self.assertIn("scripts/quiet.sh",run.splitlines()[1],p)
         self.assertTrue((ROOT/".github/workflows/display.yml").is_file())

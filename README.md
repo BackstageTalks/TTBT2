@@ -36,8 +36,13 @@ Configure only after code and data rights review and private-repository verifica
   application accepts the new repository identity. The public workflow path `.github/workflows/display.yml`
   is unchanged. The state branch remains `ttbt-state` in the private repository.
 
-The externally owned clock dispatches `hourly.yml`; daily and settlement actions do not add their own
-GitHub schedule. Monitor external dispatch success/age rather than adding a second competing clock.
+The external clock alone dispatches hourly price collection. A settlement-only watch at 23:47
+and 02:47 UTC checks main dispatch metadata. Active writers and successful hourly or settlement
+runs started in the preceding hour suppress the fallback. Otherwise the watch requests
+`settle.yml` on main. The watch has no checkout or private credentials. It cannot replace
+monitoring of the external price clock. Settlement shares the daily/hourly writer group and
+continues to trigger the existing display readback. Disable settlement-watch.yml to revert
+to the external clock alone. Schedule delivery can be delayed by GitHub.
 The private monthly claim branch is authoritative; a reservation must be pushed before Pulse
 collection. A daily refresh must succeed, save frozen forecasts and verify at least one current
 priceable fixture before reserving or calling Pulse. A failed preflight leaves the full slot unclaimed
