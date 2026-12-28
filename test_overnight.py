@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 
 from ttbt_display import project
 from ttbt_settle_display import SOURCE, pending
@@ -22,7 +23,18 @@ class Overnight(unittest.TestCase):
             self.assertIn("cancel-in-progress: false", workflow)
         settle = (ROOT / "settle.yml").read_text()
         self.assertIn("workflow_dispatch:", settle)
-        self.assertIn("python3 ttbt_settle_display.py", settle)
+        # Both writers must use exactly one identical invocation under quiet.sh.
+        wrapped = (ROOT.parent.parent / "ttbt_settle_checked.py").is_file()
+        script = "ttbt_settle_checked.py" if wrapped else "ttbt_settle_display.py"
+        for name in ("hourly", "settle"):
+            workflow = (ROOT / (name + ".yml")).read_text()
+            self.assertEqual(workflow.count("python3 ttbt_settle_"), 1)
+            self.assertIn("source scripts/quiet.sh\n          python3 " + script + "\n", workflow)
+        if wrapped:
+            import ttbt_settle_checked
+            with patch("ttbt_settle_display.refresh") as refresh:
+                ttbt_settle_checked.main()
+                refresh.assert_called_once_with(Path("state"))
         self.assertNotIn("PULSE_PRO", settle)
         display = (ROOT / "display.yml").read_text()
         self.assertIn('"TTBT TT settlement"', display)
