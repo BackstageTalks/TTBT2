@@ -17,6 +17,10 @@ LOW = dict(RULE,name='p72-m60-o140',odds=1.40)
 WIDE = dict(RULE,name='p72-m50-o150',market=.50)
 # Owner-approved public TOP candidate; keep the two private comparators distinct.
 PUBLIC_WIDE = dict(WIDE,name='p72-m50-o150-public')
+# Final model, owner decision of 28 December 2026: V5 gives the probability of every new public pick.
+FINAL = dict(PUBLIC_WIDE,name='p72-m50-o150-v5')
+FINAL_LOW = dict(LOW,name='p72-m60-o140-v5')
+PUBLIC_NAMES = (PUBLIC_WIDE['name'],FINAL['name'])    # first Slovak price, never changed later
 # The former public rule. It runs on privately for comparison and stays the V4 shadow filter.
 OLD = dict(name='p60-o150',probability=.60,market=0,odds=1.50)
 UNLINKED_REVIEW = 50    # settled unlinked picks of the public rule before blocking is judged
@@ -28,8 +32,12 @@ SWITCH = datetime(2026,12,23,5,tzinfo=timezone.utc)    # comparison starts with 
 FLOOR_SWITCH = datetime(2026,12,24,11,tzinfo=timezone.utc)    # the floor of 1.50
 PUBLIC_WIDE_SWITCH = datetime(2026,12,26,5,tzinfo=timezone.utc)  # 06:00 Bratislava, prospective only
 
+FINAL_SWITCH = datetime(2026,12,29,5,tzinfo=timezone.utc)    # 06:00 Bratislava, a whole betting day has one model
+
 
 def public_rule(now):
+    if now>=FINAL_SWITCH:
+        return FINAL
     return PUBLIC_WIDE if now>=PUBLIC_WIDE_SWITCH else RULE
 
 
@@ -82,7 +90,7 @@ def books(pick,quotes,frozen,now):
     """
     # Newly issued public TOP contracts retain their original price and book.
     # The legacy daily and private shadow book-mean rule remains untouched.
-    if pick.get('rule')==PUBLIC_WIDE['name'] or now>=parse_time(pick['start']):
+    if pick.get('rule') in PUBLIC_NAMES or now>=parse_time(pick['start']):
         return
     floor = pick.get('floor',OLD['odds'])    # picks of the former rule keep theirs
     rows = pick.setdefault('books',[dict(book=pick['quote']['bookmaker'],price=pick['price'],
@@ -104,7 +112,7 @@ def books(pick,quotes,frozen,now):
 
 
 def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
-    public_wide = daily and rule['name']==PUBLIC_WIDE['name']
+    public_wide = daily and rule['name'] in PUBLIC_NAMES
     if public_wide and now<PUBLIC_WIDE_SWITCH:
         return prior
     used = {i for batch in prior for i in batch['eligible']}
@@ -143,6 +151,8 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
         side = int(p['match_a']<.5)
         picks[i] = dict(start=p['start'],players=p['players'],ids=p['ids'],issued=p['issued'],
                         side=side,probability=confidence,quote=q,price=q['odds'][side])
+        if p.get('model'):
+            picks[i]['model'] = p['model']
         if daily:
             picks[i]['rank'] = taken+len(picks)
             picks[i]['added'] = taken>0 or not morning(now)
@@ -152,7 +162,7 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
                 picks[i]['books'] = [dict(book=q['bookmaker'],price=q['odds'][side],observed=q['observed'])]
     if ranked:
         batch = dict(frozen=now.isoformat(),eligible=[i for _,i,_ in ranked],picks=picks)
-        if public_wide:
+        if public_wide or rule['name']==FINAL_LOW['name']:
             batch['rule'] = rule['name']
         prior.append(batch)
     return prior
@@ -222,6 +232,18 @@ def measure_links(root,batches,forecasts,cards,now):
     print('Unlinked picks, measured only',rules)
 
 
+def rated(root,forecasts,cards,now):
+    """The same upcoming fixtures and prices with the probability of V5. Without V5 there are no new picks."""
+    import ttbt_elite_v5 as v5
+    ahead = {i:p for i,p in forecasts.items() if i in cards and cards[i][7]=='scheduled' and parse_time(p['start'])>now}
+    try:
+        chance = v5.predict(root,ahead,now) if ahead else {}
+    except Exception as e:
+        print('::warning::V5 unavailable, no new public picks:',type(e).__name__)
+        return {}
+    return {i:dict(ahead[i],match_a=q,model=v5.VERSION) for i,q in chance.items() if isfinite(q) and 0<q<1}
+
+
 def update(root,now,eligible_quotes=None):
     folder = root/NAME
     forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
@@ -237,16 +259,19 @@ def update(root,now,eligible_quotes=None):
     issued = load(daily_path) if daily_path.exists() else []
     # Private historical fallbacks may copy legacy public batches, never
     # the distinct public WIDE policy.
-    legacy_issued = [b for b in issued if b.get('rule')!=PUBLIC_WIDE['name']]
+    legacy_issued = [b for b in issued if b.get('rule') not in PUBLIC_NAMES]
     former = load(old_path) if old_path.exists() else json.loads(json.dumps(legacy_issued))
     low_path,wide_path = folder/'rule-140.json',folder/'rule-wide.json'
     low = load(low_path) if low_path.exists() else json.loads(json.dumps(legacy_issued))
     wide = load(wide_path) if wide_path.exists() else []
+    # TOP and the LOCKS picks below its floor use the final model. The other rules stay on V3 for comparison.
+    final = rated(root,fresh,cards,now) if now>=FINAL_SWITCH else fresh
+    low_rule = FINAL_LOW if now>=FINAL_SWITCH else LOW
     score = {}
     batches_by_rule = {}
     for path,prior,rule,since in ((daily_path,issued,public_rule(now),FLOOR_SWITCH),(old_path,former,OLD,SWITCH),
-                                  (low_path,low,LOW,SWITCH),(wide_path,wide,WIDE,FLOOR_SWITCH)):
-        daily = freeze(prior,fresh,cards,now,daily=True,rule=rule)
+                                  (low_path,low,low_rule,SWITCH),(wide_path,wide,WIDE,FLOOR_SWITCH)):
+        daily = freeze(prior,final if path in (daily_path,low_path) else fresh,cards,now,daily=True,rule=rule)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
@@ -256,12 +281,18 @@ def update(root,now,eligible_quotes=None):
             # Keep the same public daily ledger for the board and its history.
             # Use explicit batch policy markers (not date guessing) to split
             # the report even if the deploy occurred after the cutover.
-            groups = ((RULE,[b for b in daily if b.get('rule')!=PUBLIC_WIDE['name']],FLOOR_SWITCH),
-                      (PUBLIC_WIDE,[b for b in daily if b.get('rule')==PUBLIC_WIDE['name']],PUBLIC_WIDE_SWITCH))
+            groups = ((RULE,[b for b in daily if b.get('rule') not in PUBLIC_NAMES],FLOOR_SWITCH),
+                      (PUBLIC_WIDE,[b for b in daily if b.get('rule')==PUBLIC_WIDE['name']],PUBLIC_WIDE_SWITCH),
+                      (FINAL,[b for b in daily if b.get('rule')==FINAL['name']],FINAL_SWITCH))
+        elif path==low_path:
+            # One private ledger, scored by the model that made the picks.
+            groups = ((LOW,[b for b in daily if b.get('rule')!=FINAL_LOW['name']],SWITCH),
+                      (FINAL_LOW,[b for b in daily if b.get('rule')==FINAL_LOW['name']],FINAL_SWITCH))
         else:
             groups = ((rule,daily,since),)
         for group_rule,group,group_since in groups:
-            if group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH and not group:
+            if (group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH
+                    or group_rule['name'] in (FINAL['name'],FINAL_LOW['name']) and now<FINAL_SWITCH) and not group:
                 continue
             batches_by_rule[group_rule['name']] = group
             measured = [b for b in group if parse_time(b['frozen'])>=group_since]

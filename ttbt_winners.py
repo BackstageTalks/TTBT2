@@ -2,7 +2,7 @@
 
 Every pick that meets the TOP rule except its odds floor of 1.50 is added on top of the daily limit.
 
-Fixtures come from the V3 forecasts, which the picks at odds keep using. V5 rates them at the freeze.
+Fixtures come from the V3 forecasts. V5 rates them at the freeze.
 Frozen once, before kickoff, and never ranked by price. Prices are attached for information only:
 the first one per bookmaker seen before kickoff. No units and no ROI are computed.
 """
@@ -28,14 +28,14 @@ def today_count(prior,today):
 
 
 def add_low(prior,low,top,cards,now):
-    """Upcoming picks of the 1.40 rule that TOP did not take. V3 chose them, so they carry its version."""
+    """Upcoming picks of the 1.40 rule that TOP did not take. They carry the model that chose them, before the final switch V3."""
     today = betting_day(now)
     for i,p in low.items():
         r,start = cards.get(i),parse_time(p['start'])
         if (i in prior or i in top or not r or r[7]!='scheduled' or r[1]!=p['start'] or r[8:10]!=p['ids']
                 or start<=now+timedelta(minutes=5) or betting_day(start)!=today):
             continue
-        prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model='elite-v3-01',low=True,
+        prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model=p.get('model','elite-v3-01'),low=True,
                         rank=today_count(prior,today)+1,frozen=now.isoformat(),books=[])
     return prior
 

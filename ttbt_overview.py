@@ -11,7 +11,7 @@ from ttbt_elite_v5 import VERSION,choice
 from ttbt_ledger import load
 from ttbt_pulse_daily import timestamp
 from ttbt_rich import NAME,save
-from ttbt_top5 import LOW,OLD,RULE,WIDE,PUBLIC_WIDE
+from ttbt_top5 import FINAL,FINAL_LOW,LOW,OLD,RULE,WIDE,PUBLIC_WIDE
 
 MODELS = ('v3','v5','v6','v7')
 
@@ -124,13 +124,17 @@ def page(data,rules,links):
     policy_rows = [(RULE['name'],'verejné, kurz od 1,50, od 24. decembra')]
     if PUBLIC_WIDE['name'] in rules:
         policy_rows.append((PUBLIC_WIDE['name'],'verejné, kurz od 1,50 a trh aspoň 50 % (nové)'))
+    if FINAL['name'] in rules:
+        policy_rows.append((FINAL['name'],'verejné, model V5, od 29. decembra'))
+    if FINAL_LOW['name'] in rules:
+        policy_rows.append((FINAL_LOW['name'],'kurz od 1,40, model V5, od 29. decembra'))
     policy_rows += [(LOW['name'],'kurz od 1,40, od 23. decembra'),
                     (WIDE['name'],'kurz od 1,50 a trh aspoň 50 %, súkromne od 24. decembra'),(OLD['name'],'pôvodné, súkromne od 23. decembra')]
     for key,label in policy_rows:
         v = rules.get(key) or {}
         out.append(f"| {label} | {v.get('n',0)} | {number(v.get('hit'),1,True)} | {number(v.get('roi'),1,True,True)} |")
-    for policy,policy_label in ((RULE,''),(PUBLIC_WIDE,'50 % trh, ')):
-        if policy is PUBLIC_WIDE and policy['name'] not in links:
+    for policy,policy_label in ((RULE,''),(PUBLIC_WIDE,'50 % trh, '),(FINAL,'V5, ')):
+        if policy is not RULE and policy['name'] not in links:
             continue
         for key,label in (('linked','bežné zápasy'),('unlinked','rizikové zápasy')):
             v = (links.get(policy['name']) or {}).get(key) or {}
