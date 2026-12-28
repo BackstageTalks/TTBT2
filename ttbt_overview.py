@@ -125,7 +125,7 @@ def page(data,rules,links):
     if PUBLIC_WIDE['name'] in rules:
         policy_rows.append((PUBLIC_WIDE['name'],'verejné, kurz od 1,50 a trh aspoň 50 % (nové)'))
     if FINAL['name'] in rules:
-        policy_rows.append((FINAL['name'],'verejné, model V5, od 29. decembra'))
+        policy_rows.append((FINAL['name'],'verejné, model V5 od 60 %, od 29. decembra'))
     if FINAL_LOW['name'] in rules:
         policy_rows.append((FINAL_LOW['name'],'kurz od 1,40, model V5, od 29. decembra'))
     policy_rows += [(LOW['name'],'kurz od 1,40, od 23. decembra'),

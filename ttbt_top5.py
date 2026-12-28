@@ -18,7 +18,8 @@ WIDE = dict(RULE,name='p72-m50-o150',market=.50)
 # Owner-approved public TOP candidate; keep the two private comparators distinct.
 PUBLIC_WIDE = dict(WIDE,name='p72-m50-o150-public')
 # Final model, owner decision of 28 December 2026: V5 gives the probability of every new public pick.
-FINAL = dict(PUBLIC_WIDE,name='p72-m50-o150-v5')
+# Owner trial of the same day: TOP takes picks from 60 %. LOCKS and its picks below 1.50 stay at 72 %.
+FINAL = dict(PUBLIC_WIDE,name='p60-m50-o150-v5',probability=.60)
 FINAL_LOW = dict(LOW,name='p72-m60-o140-v5')
 PUBLIC_NAMES = (PUBLIC_WIDE['name'],FINAL['name'])    # first Slovak price, never changed later
 # The former public rule. It runs on privately for comparison and stays the V4 shadow filter.

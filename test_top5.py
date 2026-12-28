@@ -233,13 +233,14 @@ class Top5(unittest.TestCase):
         from ttbt_top5 import FINAL,FINAL_LOW,FINAL_SWITCH,NAME,PUBLIC_WIDE,public_rule,update
         self.assertIs(public_rule(FINAL_SWITCH-timedelta(seconds=1)),PUBLIC_WIDE)
         self.assertIs(public_rule(FINAL_SWITCH),FINAL)
-        self.assertEqual({k:v for k,v in FINAL.items() if k!='name'},{k:v for k,v in PUBLIC_WIDE.items() if k!='name'})
+        self.assertEqual((FINAL['probability'],FINAL['market'],FINAL['odds']),(.60,.50,1.50))
+        self.assertEqual((PUBLIC_WIDE['probability'],FINAL_LOW['probability']),(.72,.72))    # LOCKS keeps 72 %
         now = FINAL_SWITCH+timedelta(minutes=10); start = (now+timedelta(hours=1)).isoformat()
         def f(p,odds):
             return dict(start=start,players=['a','b'],ids=['A','B'],issued=now.isoformat(),match_a=p,
                         quotes=[dict(provider='Pulse',bookmaker='Niké SK',source='https://www.nike.sk/tipovanie/zapas/1',observed=now.isoformat(),odds=odds)])
-        fs = {'v3':f(.80,[1.7,2.1]),'v5':f(.60,[1.7,2.1]),'turned':f(.80,[2.1,1.7]),'low':f(.5,[1.42,2.75]),'unrated':f(.9,[1.7,2.1])}
-        chance = {'v3':.60,'v5':.74,'turned':.20,'low':.76}
+        fs = {'v3':f(.80,[1.7,2.1]),'v5':f(.60,[1.7,2.1]),'turned':f(.80,[2.1,1.7]),'low':f(.5,[1.42,2.75]),'unrated':f(.9,[1.7,2.1]),'mid':f(.5,[1.42,2.75])}
+        chance = {'v3':.5999,'v5':.60,'turned':.20,'low':.76,'mid':.70}
         cards = {i:[i,start,'a','b',None,None,'','scheduled','A','B',now.isoformat()] for i in fs}
         with tempfile.TemporaryDirectory() as t:
             root = Path(t); folder = root/NAME; folder.mkdir()
@@ -261,7 +262,7 @@ class Top5(unittest.TestCase):
             batch, = read('daily150.json')
             self.assertEqual({i:(p['side'],p['model'],p['rule']) for i,p in batch['picks'].items()},
                              {'v5':(0,'elite-v5-01',FINAL['name']),'turned':(1,'elite-v5-01',FINAL['name'])})
-            self.assertEqual(batch['picks']['v5']['probability'],.74)
+            self.assertEqual(batch['picks']['v5']['probability'],.60)
             low, = read('rule-140.json')
             self.assertEqual((low['rule'],list(low['picks']),low['picks']['low']['model']),(FINAL_LOW['name'],['low'],'elite-v5-01'))
             self.assertEqual({i for b in read('rule-wide.json') for i in b['picks']},{'v3','unrated'})    # V3 goes on privately
