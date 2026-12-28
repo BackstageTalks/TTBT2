@@ -105,7 +105,7 @@ jobs:
         if: always() && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
         run: |
           source scripts/quiet.sh
-          python3 ttbt_settle_display.py
+          python3 ttbt_settle_checked.py
       - name: Save verified settlement privately
         if: always() && steps.settle.outcome == 'success'
         working-directory: state
