@@ -40,6 +40,9 @@ class Display(unittest.TestCase):
         data = dict(generated=item['start'],daily150={'5':{'items':[]}},winners=dict(items=[item]))
         self.assertEqual(project(data,date(2026,12,23))['winners'],{'2026-12-22':[dict(
             start=item['start'],players=['a','b'],rank=1,score=[3,1],side=0,probability=.8,books=[],observed=item['frozen'])]})
+        proof = dict(book='Niké SK',price=1.4,observed='2026-12-22T08:59:00+00:00')
+        kept = dict(data,winners=dict(items=[dict(item,receipt=dict(proof,source='x'))]))
+        self.assertEqual(project(kept,date(2026,12,23))['winners']['2026-12-22'][0]['yield_quote'],proof)
         # TOP took the match later, maybe on the other side: the issued row and its loss stay.
         pick = dict(item,side=1-item['side'],price=1.6,quote=dict(observed=item['start'],bookmaker='Niké SK'))
         both = dict(data,daily150={'5':{'items':[pick]}})

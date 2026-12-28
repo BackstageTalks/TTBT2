@@ -4,7 +4,8 @@ Every pick that meets the TOP rule except its odds floor of 1.50 is added on top
 
 Fixtures come from the V3 forecasts, which the picks at odds keep using. V5 rates them at the freeze.
 Frozen once, before kickoff, and never ranked by price. Prices are attached for information only:
-the first one per bookmaker seen before kickoff. No units and no ROI are computed.
+the first one per bookmaker seen before kickoff. No units and no ROI are computed here. A pick that had
+a fresh Slovak price at its freeze keeps it as a receipt, the only price that BlinQ may count units from.
 """
 from collections import Counter
 from datetime import datetime,time,timedelta
@@ -19,6 +20,8 @@ from ttbt_top5 import betting_day,outcome
 
 MINIMUM = .72    # model probability
 DAILY = 10       # surest predictions a day, picks below the TOP odds come on top
+SLOVAK = ('Niké SK','Fortuna SK')
+FRESH = timedelta(minutes=10)    # age of the receipt price at the freeze
 LATEST = time(21,30)    # Bratislava start; the evening boards still price it and people are awake
 PER_PLAYER = 2   # predictions a day with the same player, so one misrated player cannot spoil the day
 
@@ -88,6 +91,19 @@ def books(p,quotes,now):
             p['books'].append(dict(book=q['bookmaker'],price=q['odds'][p['side']]))
 
 
+def receipt(p,quotes):
+    """Keep once the saved Slovak price that was already known, and fresh, when the pick was frozen."""
+    if 'receipt' in p:
+        return
+    frozen = parse_time(p['frozen'])
+    for q in sorted(quotes,key=lambda q:(parse_time(q['observed']),q['bookmaker'])):
+        seen = parse_time(q['observed'])
+        if (q['provider']=='Pulse' and q['bookmaker'] in SLOVAK and parse_time(p['issued'])<=seen<=frozen<=seen+FRESH
+                and len(q['odds'])==2 and dict(book=q['bookmaker'],price=q['odds'][p['side']]) in p['books']):
+            p['receipt'] = dict(book=q['bookmaker'],price=q['odds'][p['side']],observed=q['observed'])
+            return
+
+
 def report(picks,cards,now):
     """Rows for the board, with verified results, and the hit rate."""
     items = []
@@ -118,6 +134,7 @@ def update(root,now,eligible_ids=None):
     for i,p in picks.items():
         if i in forecasts:
             books(p,forecasts[i]['quotes'],now)
+            receipt(p,forecasts[i]['quotes'])
     save(path,picks)
     # The first picks, before the switch, were made by V3 and carry no model.
     for name in ('elite-v3-01',v5.VERSION):

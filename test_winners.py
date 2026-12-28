@@ -62,6 +62,26 @@ class Winners(unittest.TestCase):
         books(p,[q(1,1.2),q(.5,1.3),q(3,1.4,'Tipsport')],NOW+timedelta(hours=4))
         self.assertEqual(p['books'],[dict(book='Niké SK',price=1.3)])
 
+    def test_receipt_is_the_fresh_slovak_price_known_at_the_freeze(self):
+        f,c = data([.2])
+        q = lambda minutes,odds=1.3,book='Niké SK',**kw:dict(dict(provider='Pulse',bookmaker=book,odds=[3,odds],
+                                                                 observed=(NOW+timedelta(minutes=minutes)).isoformat()),**kw)
+        def kept(*quotes,after=60):
+            p = freeze({},f,c,NOW)['m0']
+            p['issued'] = (NOW-timedelta(hours=1)).isoformat()
+            books(p,quotes,NOW+timedelta(minutes=after))
+            for _ in range(2):    # once kept, later prices change nothing
+                winners.receipt(p,quotes)
+                quotes = [*quotes,q(-10,9.9,'Fortuna SK')]
+            return p.get('receipt')
+        good = dict(book='Niké SK',price=1.3,observed=(NOW-timedelta(minutes=2)).isoformat())
+        self.assertEqual(kept(q(-2)),good)
+        self.assertEqual(kept(q(0,1.5),q(-2),q(-1,1.4,'Fortuna SK')),good)
+        self.assertEqual(kept(q(-10),after=0)['price'],1.3)
+        for late in (q(1),q(-11),q(-2,book='Tipsport'),q(-61),q(-2,provider='other')):
+            self.assertIsNone(kept(late),late)
+        self.assertIsNone(kept(q(-30,1.6),q(-2)))    # the saved first price is older and different
+
     def test_v5_decides_not_the_forecast(self):
         f,c = data([.9,.55,.8])
         rate = lambda rows:{'m0':.6,'m1':.1}    # m2 cannot be rated

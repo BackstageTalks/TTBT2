@@ -47,6 +47,8 @@ def winners(data, day):
             continue
         row = {k:p[k] for k in ("players","side","probability","rank","start","books")}
         row.update(observed=p["frozen"],score=p["score"] if p["status"] in ("won","lost") else None)
+        if p.get("receipt"):
+            row["yield_quote"] = {k:p["receipt"][k] for k in ("book","price","observed")}
         if p["status"]=="excluded":
             row["excluded"] = True
         groups.setdefault(str(local),[]).append(row)
