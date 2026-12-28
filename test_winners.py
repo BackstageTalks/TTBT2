@@ -80,6 +80,12 @@ class Winners(unittest.TestCase):
         self.assertEqual([p['rank'] for p in early.values()],list(range(1,DAILY+3)))
         self.assertFalse(winners.add_low({},low,{},c,NOW+timedelta(hours=4)))
 
+    def test_low_pick_keeps_the_model_that_chose_it(self):
+        f,c = data([.74,.75])
+        low = {'m0':dict(f['m0'],side=0,probability=.74,price=1.45,model='elite-v5-01'),'m1':dict(f['m1'],side=0,probability=.75,price=1.45)}
+        picks = winners.add_low({},low,{},c,NOW)
+        self.assertEqual([picks[i]['model'] for i in ('m0','m1')],['elite-v5-01','elite-v3-01'])
+
     def test_low_pick_needs_the_current_fixture(self):
         f,c = data([.9])
         low = {'m0':dict(f['m0'],side=0,probability=.74)}

@@ -62,3 +62,13 @@ compare authorised display and data read-back privately. Rollback: unset `SPORT_
 stop and drain new dispatches and runs, restore the receiving repository identity and old dispatchers,
 then re-enable only the old production jobs using the same private state and claims. Do not rewrite
 the state branch or reset API budget claims.
+
+## Final public model
+
+From the betting day of 29 December 2026 (06:00 Bratislava) V5 gives the probability of every new
+public TOP pick and of the LOCKS picks below its odds floor. TOP needs the model at
+least 60 % (owner trial, before 72 %), odds from 1.50 and the bookmaker without margin at least 50 %.
+LOCKS stays at 72 %, also below 1.50. Every pick keeps its probability, so the picks from 72 % can be
+scored apart from the same ledger. The trial is judged after 100 settled picks. Issued picks never change. If V5
+is unavailable no new public pick is made; there is no silent return to V3. V3 keeps running in the
+private comparison rules. Results of the two models are scored apart.

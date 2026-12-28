@@ -226,6 +226,50 @@ class Top5(unittest.TestCase):
             update(root,now+timedelta(minutes=1))
             self.assertEqual(read('daily150.json'),issued)
 
+    def test_final_model_decides_from_the_switch(self):
+        import json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ttbt_top5 import FINAL,FINAL_LOW,FINAL_SWITCH,NAME,PUBLIC_WIDE,public_rule,update
+        self.assertIs(public_rule(FINAL_SWITCH-timedelta(seconds=1)),PUBLIC_WIDE)
+        self.assertIs(public_rule(FINAL_SWITCH),FINAL)
+        self.assertEqual((FINAL['probability'],FINAL['market'],FINAL['odds']),(.60,.50,1.50))
+        self.assertEqual((PUBLIC_WIDE['probability'],FINAL_LOW['probability']),(.72,.72))    # LOCKS keeps 72 %
+        now = FINAL_SWITCH+timedelta(minutes=10); start = (now+timedelta(hours=1)).isoformat()
+        def f(p,odds):
+            return dict(start=start,players=['a','b'],ids=['A','B'],issued=now.isoformat(),match_a=p,
+                        quotes=[dict(provider='Pulse',bookmaker='Niké SK',source='https://www.nike.sk/tipovanie/zapas/1',observed=now.isoformat(),odds=odds)])
+        fs = {'v3':f(.80,[1.7,2.1]),'v5':f(.60,[1.7,2.1]),'turned':f(.80,[2.1,1.7]),'low':f(.5,[1.42,2.75]),'unrated':f(.9,[1.7,2.1]),'mid':f(.5,[1.42,2.75])}
+        chance = {'v3':.5999,'v5':.60,'turned':.20,'low':.76,'mid':.70}
+        cards = {i:[i,start,'a','b',None,None,'','scheduled','A','B',now.isoformat()] for i in fs}
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t); folder = root/NAME; folder.mkdir()
+            (root/'official.json').write_text(json.dumps(cards))
+            (folder/'forecasts.json').write_text(json.dumps(fs))
+            (folder/'history.json').write_text(json.dumps({'cards':{}}))
+            for name in ('daily150.json','old-rule.json','rule-140.json','rule-wide.json'):
+                (folder/name).write_text('[]')
+            read = lambda n:json.loads((folder/n).read_text())
+            with patch('ttbt_elite_v5.predict',side_effect=ValueError):    # no silent return to V3
+                update(root,now)
+            self.assertEqual((read('daily150.json'),read('rule-140.json')),([],[]))
+            self.assertTrue(read('rule-wide.json'))
+            with patch('ttbt_elite_v5.predict',return_value=chance):
+                update(root,now)
+                first = (folder/'daily150.json').read_bytes()
+                update(root,now+timedelta(minutes=1))
+            self.assertEqual((folder/'daily150.json').read_bytes(),first)
+            batch, = read('daily150.json')
+            self.assertEqual({i:(p['side'],p['model'],p['rule']) for i,p in batch['picks'].items()},
+                             {'v5':(0,'elite-v5-01',FINAL['name']),'turned':(1,'elite-v5-01',FINAL['name'])})
+            self.assertEqual(batch['picks']['v5']['probability'],.60)
+            low, = read('rule-140.json')
+            self.assertEqual((low['rule'],list(low['picks']),low['picks']['low']['model']),(FINAL_LOW['name'],['low'],'elite-v5-01'))
+            self.assertEqual({i for b in read('rule-wide.json') for i in b['picks']},{'v3','unrated'})    # V3 goes on privately
+            score = read('rule-score.json')['rules']
+            self.assertEqual((score[FINAL['name']]['pending'],score[FINAL_LOW['name']]['pending'],score[PUBLIC_WIDE['name']]['pending']),(2,1,0))
+            self.assertEqual(read('forecasts.json'),fs)
+
     def test_books_mean_is_pre_match_and_stable(self):
         from ttbt_top5 import books
         now = datetime(2026,12,22,8,tzinfo=timezone.utc)
