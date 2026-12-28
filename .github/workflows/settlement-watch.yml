@@ -1,0 +1,32 @@
+name: TT settlement watch
+on:
+  schedule:
+    - cron: '47 23,2 * * *'
+permissions:
+  actions: write
+concurrency: ttbt-settlement-watch
+jobs:
+  watch:
+    if: github.event_name == 'schedule' && github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_DAILY == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request settlement only if the ordinary clock has not covered this window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never read private data or invoke a price workflow from the watch.
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --branch main --event workflow_dispatch --limit 100 --json workflowName,status,conclusion,createdAt)
+          covered=$(jq -er '
+            if type != "array" then error("invalid run list") else
+              any(.[];
+                (.workflowName == "TTBT TT hourly" or .workflowName == "TTBT TT settlement" or .workflowName == "TTBT daily research")
+                and (.status != "completed" or
+                     (.workflowName != "TTBT daily research" and .conclusion == "success"
+                      and (.createdAt | fromdateiso8601) >= (now - 3600))))
+              | tostring
+            end' <<< "$runs")
+          if [[ "$covered" == false ]]; then
+            gh workflow run settle.yml -R "$GITHUB_REPOSITORY" --ref main
+          fi

@@ -5,7 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: ttbt-tt-settlement
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
 jobs:
   settle:
     if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_DAILY == 'enabled'
@@ -27,7 +29,7 @@ jobs:
       - name: Check official score
         run: |
           source scripts/quiet.sh
-          python3 ttbt_settle_display.py
+          python3 ttbt_settle_checked.py
       - name: Persist against latest state
         working-directory: state
         env:
