@@ -1,0 +1,40 @@
+name: TT Elite isolated free API audit
+on:
+  push:
+    branches: [dot/tt-feed-audit-once-20261228]
+    paths: [.github/workflows/tt-feed-audit-once.yml]
+permissions:
+  contents: read
+concurrency:
+  group: tt-feed-audit-once-20261228
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/dot/tt-feed-audit-once-20261228' && vars.SPORT_SPLIT_ENABLED == 'on' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - name: Offline synthetic check
+        run: python scripts/tt-feed-audit/audit.py --self-test
+      - name: Reference read only, ephemeral
+        continue-on-error: true
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: python scripts/tt-feed-audit/reference.py
+      - name: Scoraline Basic hard-cap 1000 monthly (max 8 calls)
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: python scripts/tt-feed-audit/audit.py scoraline
+      - name: Matchstat Basic hard-cap 50 daily (max 16 calls)
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: python scripts/tt-feed-audit/audit.py matchstat
+      - name: Remove ephemeral reference
+        if: always()
+        run: rm -f "$RUNNER_TEMP/elite-reference.json"
