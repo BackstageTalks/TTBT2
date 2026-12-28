@@ -29,7 +29,7 @@ jobs:
       - name: Check official score
         run: |
           source scripts/quiet.sh
-          python3 ttbt_settle_display.py
+          python3 ttbt_settle_checked.py
       - name: Persist against latest state
         working-directory: state
         env:
