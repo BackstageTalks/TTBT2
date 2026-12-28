@@ -24,6 +24,58 @@ PLATFORMS = {
               "SPORTSAPI365_RAPIDAPI_KEY", {"X-RapidAPI-Host": RAPID_HOST}),
 }
 
+# The provider's support allowed the owner to use these accounts together (29 December 2026).
+RAPID_KEYS = {"main": "SPORTSAPI365_RAPIDAPI_KEY", "HBTBT": "RAPIDAPI_KEY_HBTBT", "TTTBT": "RAPIDAPI_KEY_TTTBT"}
+NEXT_KEY = {401, 403, 429}
+CARD_FIELDS = ("id", "startTimestamp", "sourceUpdatedAt", "status")
+
+
+def accounts(platform, env):
+    """Configured (label, key) pairs in order, without blanks and repeated keys."""
+    names = RAPID_KEYS if platform == "rapid" else {"main": PLATFORMS[platform][2]}
+    found = {}
+    for label, name in names.items():
+        key = (env.get(name) or "").strip()
+        if key and key not in found.values():
+            found[label] = key
+    return list(found.items())
+
+
+def fetch(opener, url, keys, header, extra, report):
+    """One page. A refused or exhausted key is dropped for the whole run; nothing is repeated on the same key."""
+    while True:
+        label, secret = keys[0]
+        report["requests_attempted"] += 1
+        report["requests_by_key"][label] = report["requests_by_key"].get(label, 0)+1
+        req = Request(url, headers={header: secret, "Accept": "application/json", **extra})
+        try:
+            with opener.open(req, timeout=15) as response:
+                raw = response.read(MAX_BYTES+1)
+                left = response.headers.get("x-ratelimit-requests-remaining") or ""
+        except HTTPError as error:
+            if error.code not in NEXT_KEY or len(keys) == 1:
+                raise
+            report["refused_keys"][label] = error.code
+            keys.pop(0)
+            continue
+        if left.isdecimal():
+            report["remaining_by_key"][label] = int(left)
+            if left == "0" and len(keys) > 1:
+                keys.pop(0)
+        return raw
+
+
+def cards(payload, tournament_id, league):
+    """The fields needed to compare finished matches with the official results. Private report only."""
+    out = []
+    for item in payload["items"]:
+        if item.get("tournamentId") != tournament_id or item.get("competitionName") != league:
+            continue
+        out.append({**{k: item.get(k) for k in CARD_FIELDS},
+                    **{side: {k: (item.get(side) or {}).get(k) for k in ("id", "name")} for side in ("homeTeam", "awayTeam")},
+                    **{side: item.get(side) for side in ("homeScore", "awayScore")}})
+    return out
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -100,11 +152,12 @@ def main():
     try:
         urls = build_plan(o.tournament_id,o.date_from,o.date_to,o.status,o.max_pages,o.platform)
         report = {"platform": o.platform, "league": LEAGUES[o.league], "status": o.status,
-                  "request_cap": len(urls), "requests_attempted": 0}
+                  "request_cap": len(urls), "requests_attempted": 0,
+                  "requests_by_key": {}, "remaining_by_key": {}, "refused_keys": {}}
         if o.run:
             _, header, env, extra = PLATFORMS[o.platform]
-            secret = os.environ.get(env)
-            if not secret:
+            keys = accounts(o.platform, os.environ)
+            if not keys:
                 raise ValueError(f"{env} is missing; no request sent")
             if o.output is None or o.output.exists():
                 raise ValueError("--run needs a new --output path; no request sent")
@@ -113,15 +166,16 @@ def main():
             more = None
             try:
                 for page, url in enumerate(urls, 1):
-                    req = Request(url, headers={header: secret, "Accept": "application/json", **extra})
-                    report["requests_attempted"] += 1
-                    with opener.open(req, timeout=15) as response:
-                        raw = response.read(MAX_BYTES+1)
+                    raw = fetch(opener, url, keys, header, extra, report)
                     if len(raw) > MAX_BYTES:
                         raise ValueError("response exceeded maximum")
-                    observed, more = read_page(json.loads(raw), o.tournament_id, LEAGUES[o.league],
+                    payload = json.loads(raw)
+                    observed, more = read_page(payload, o.tournament_id, LEAGUES[o.league],
                                                o.status, page, (o.date_from,o.date_to))
                     counts.update(observed)
+                    if o.status == "finished":
+                        report["observed_utc"] = dt.datetime.now(UTC).isoformat()
+                        report.setdefault("cards", []).extend(cards(payload, o.tournament_id, LEAGUES[o.league]))
                     if not more:
                         break
                 report["reported_more_pages"] = more

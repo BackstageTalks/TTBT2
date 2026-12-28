@@ -1,0 +1,53 @@
+name: TTBT Scoraline evaluation
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        type: choice
+        required: true
+        default: main
+        options: [main, HBTBT, TTTBT]
+        description: The one account subscribed to Scoraline (four requests at most)
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-scoraline-manual
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Verify the offline model and probe
+        run: |
+          source scripts/quiet.sh
+          python -m unittest discover -v
+      - name: Check coverage
+        env:
+          SCORALINE_KEY: ${{ inputs.account == 'HBTBT' && secrets.RAPIDAPI_KEY_HBTBT || inputs.account == 'TTTBT' && secrets.RAPIDAPI_KEY_TTTBT || inputs.account == 'main' && secrets.RAPIDAPI_KEY || '' }}
+        run: |
+          source scripts/quiet.sh
+          python scoraline_probe.py --output ttbt-coverage.json
+      - name: Save the probe report privately
+        if: always()
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          test -s ttbt-coverage.json || exit 0
+          bash scripts/read-state.sh
+          mkdir -p state/research/scoraline-probe
+          cp ttbt-coverage.json "state/research/scoraline-probe/$GITHUB_RUN_ID.json"
+          cd state
+          git add research/scoraline-probe
+          git diff --cached --quiet && exit 0
+          git commit -m "Save coverage probe"
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
