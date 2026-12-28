@@ -41,7 +41,8 @@ and 02:47 UTC checks main dispatch metadata. Active writers and successful hourl
 runs started in the preceding hour suppress the fallback. Otherwise the watch requests
 `settle.yml` on main. The watch has no checkout or private credentials. It cannot replace
 monitoring of the external price clock. Settlement shares the daily/hourly writer group and
-continues to trigger the existing display readback. Disable settlement-watch.yml to revert
+continues to trigger the existing display readback. GitHub keeps only one pending run in this group.
+A queued settlement can therefore replace a pending hourly run. Disable settlement-watch.yml to revert
 to the external clock alone. Schedule delivery can be delayed by GitHub.
 The private monthly claim branch is authoritative; a reservation must be pushed before Pulse
 collection. A daily refresh must succeed, save frozen forecasts and verify at least one current
