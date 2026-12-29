@@ -1,13 +1,15 @@
-"""Fortuna TT Elite board on every dispatch between the full runs. One request.
+"""Fortuna TT Elite board for one explicitly selected reserved slot. One request.
 
 Winner prices join the frozen forecasts like those of Niké and Tipsport. Sets, points and
 handicaps are archived for ttbt_offer_totals.py, which scores them privately.
 """
 import os
+from datetime import timedelta
 from pathlib import Path
 from ttbt_keys import board
-from ttbt_ledger import normalize,publish
-from ttbt_pulse_daily import timestamp
+from ttbt_ledger import load,normalize,parse_time,publish
+from ttbt_pulse_daily import timestamp,TZ
+from ttbt_issue_guard import MARKER
 from ttbt_rich import quotes
 
 
@@ -19,13 +21,39 @@ def collect(elite,temp,env,opener=None):
     now = timestamp()
     _,fixtures,audit = normalize([path],'elite',now)
     print(audit['counts'])
-    # Prices first: a problem of the market archive must not cost a pick.
-    quotes(elite,timestamp(),fixtures=fixtures)
+    if audit['inputs'] and audit['inputs'][0].get('has_more') is True:
+        # One reserved board is still the cap; do not silently claim full coverage.
+        print('::warning::Fortuna board is paginated; only the first page was read')
+    # Fail before appending quotes when the board has a conflicting identity.
+    if audit['counts']['quarantined_conflicting_ids']:
+        return False
+    # Normalization also retains scheduled fixtures without an active moneyline.
+    # They are useful to the archive, but must not be converted to float prices.
+    quotes(elite,timestamp(),fixtures=[f for f in fixtures if f[6] and f[7]])
     # other_issued=5 uses up the old five-a-day ledger: picks come only from ttbt_top5.py.
-    publish(elite,[path],now,(),'elite',5,board_only=True)
+    try:
+        publish(elite,[path],now,(),'elite',5,board_only=True)
+    except (OSError,ValueError,TypeError,KeyError) as error:
+        # The legacy private totals archive is independent of valid winner prices.
+        # Report it as degraded without blocking the current-run issuance proof.
+        print('::warning::Fortuna private market archive unavailable',type(error).__name__)
     return True
 
 
+def daily_slot(root,temp,env,now):
+    # The daily workflow has frozen forecasts and pushed the claim before this
+    # script. Refuse an independent/unreserved provider call or stale proof.
+    slot = env['SLOT']
+    local = now.astimezone(TZ)
+    expected = f'{local.date()}-{local.hour//6}'
+    if env['BOOK']!='fortuna' or slot!=expected or (root/'claims'/slot).read_text().strip()!=env['GITHUB_RUN_ID']:
+        raise ValueError('missing or expired Fortuna reservation')
+    proof = load(temp/MARKER)
+    began,refresh_started = map(parse_time,(proof['began'],proof['refresh_started']))
+    if not proof['prior'] or not refresh_started<=began<=now or now-began>timedelta(minutes=12):
+        raise ValueError('missing or expired issuance proof')
+    return collect(root/'elite',temp,env)
+
+
 if __name__=='__main__':
-    Path('capture').mkdir(exist_ok=True)
-    raise SystemExit(0 if collect(Path('state/elite'),Path('capture'),os.environ) else 1)
+    raise SystemExit(0 if daily_slot(Path('state'),Path('capture'),os.environ,timestamp()) else 1)

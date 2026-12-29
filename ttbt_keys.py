@@ -11,7 +11,8 @@ from ttbt_pulse_daily import TZ,capture,timestamp
 FOLDER = dict(nike='elite-nike-sk-',tipsport='elite-tipsport-',fortuna='elite-fortuna-sk-')
 KEY = 'PULSE_PRO'
 GAP = 61
-TURNS = ('nike','tipsport')    # even and odd hours in Bratislava
+TURNS = ('nike','tipsport')    # unchanged automatic even and odd hours in Bratislava
+BOOKMAKERS = (*TURNS,'fortuna')    # Fortuna is an explicit choice, not an extra request
 
 
 def turn(now):
@@ -23,7 +24,7 @@ def chosen(name,now):
     """The bookmaker named by the cron, otherwise the turn of the hour."""
     if name in ('','auto'):
         return turn(now)
-    if name not in TURNS:
+    if name not in BOOKMAKERS:
         raise ValueError('unknown bookmaker')
     return name
 
@@ -36,6 +37,8 @@ def repeatable(manifest):
 
 def board(temp,env,book,opener=None,pause=time.sleep):
     """The TT Elite board of one bookmaker. Returns the manifest, its receipt path and the requests spent."""
+    if book not in BOOKMAKERS:
+        raise ValueError('unknown bookmaker')
     def read(folder):
         manifest = capture(folder,{KEY:env.get(KEY)},opener=opener,pages=0,league='TT Elite Series',nike=book=='nike',tipsport=book=='tipsport')
         return manifest,folder/(FOLDER[book]+manifest['local_day'])/'board.json'

@@ -16,9 +16,9 @@ class Turns(unittest.TestCase):
 
     def test_cron_names_the_bookmaker(self):
         odd = datetime(2026,12,24,10,30,tzinfo=timezone.utc)    # 11:30, the turn of Tipsport
-        self.assertEqual([chosen(n,odd) for n in ('nike','tipsport','auto','')],['nike','tipsport','tipsport','tipsport'])
+        self.assertEqual([chosen(n,odd) for n in ('nike','tipsport','fortuna','auto','')],['nike','tipsport','fortuna','tipsport','tipsport'])
         with self.assertRaises(ValueError):
-            chosen('fortuna',odd)
+            chosen('unknown',odd)
 
     def test_winner_prediction_is_a_target_whatever_v3_says(self):
         now,start = datetime(2026,12,23,9,tzinfo=timezone.utc),'2026-12-23T11:00:00+00:00'
@@ -28,7 +28,7 @@ class Turns(unittest.TestCase):
         self.assertFalse(upcoming(f,c,now))
         self.assertEqual(list(upcoming(f,c,now,winners={i:{}})),[i])
 
-    def test_full_run_leaves_tipsport_to_its_own_script(self):
+    def test_full_run_leaves_explicit_other_books_to_own_script(self):
         now = datetime(2026,12,23,10,tzinfo=timezone.utc)
         with tempfile.TemporaryDirectory() as t, patch.object(ttbt_run,'timestamp',lambda:now), \
                 patch.object(ttbt_run,'board') as board, patch.dict('os.environ',PULSE_PRO='x'), \
@@ -37,6 +37,9 @@ class Turns(unittest.TestCase):
             (root/'claims').mkdir(parents=True), (root/'elite').mkdir(), temp.mkdir()
             (root/'claims'/'2026-12-23-1').write_text('1')
             ttbt_run.run(root,temp,'2026-12-23-1','tipsport')
+            fortuna_temp=Path(t)/'fortuna'
+            fortuna_temp.mkdir()
+            ttbt_run.run(root,fortuna_temp,'2026-12-23-1','fortuna')
             board.assert_not_called()
             self.assertFalse((temp/'unhealthy').exists())
             board.return_value = (dict(status='stopped_http',attempts=[]),None,1)

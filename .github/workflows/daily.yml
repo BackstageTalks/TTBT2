@@ -1,13 +1,13 @@
 name: TTBT daily research
 on:
-  # Full run: official refresh, forecasts and one board, Niké or Tipsport as the dispatch says. No schedule here: the first
+  # Full run: official refresh, forecasts and one explicitly selected board as the dispatch says. No schedule here: the first
   # external dispatch of hourly.yml in each quarter of the day before 18:00 starts it, so nothing runs at night.
   workflow_dispatch:
     inputs:
       book:
-        description: Bookmaker to read; auto is Niké in even hours and Tipsport in odd ones
+        description: Bookmaker to read; explicit Fortuna replaces a slot; auto remains Niké or Tipsport
         type: choice
-        options: [auto, nike, tipsport]
+        options: [auto, nike, tipsport, fortuna]
         default: auto
 permissions:
   contents: read
@@ -117,6 +117,7 @@ jobs:
           source scripts/quiet.sh
           python3 ttbt_run.py
           test "$BOOK" != tipsport || python3 ttbt_tipsport.py || touch board-failed
+          test "$BOOK" != fortuna || python3 ttbt_fortuna.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
           python3 ttbt_offer_totals.py state
           python3 ttbt_issue_guard.py
