@@ -86,3 +86,11 @@ The separate prospective V5 TOP comparison uses the same Slovak price conditions
 remaining daily capacity at the switch. It reuses V5 predictions and stays private. A missing
 or failed V5 prediction cannot substitute for V3. A failed private comparison leaves its score
 unavailable and does not block public issuance. Review results after 100 settled picks.
+
+## Pulse keys
+
+Each bookmaker is read only with its own free key: Niké `PULSE_M`, Fortuna `PULSE_B`, Tipsport `PULSE_BT`.
+`ttbt_budget.py` stops each key by itself at 500 requests a month, counting reservations and retries. There is
+no fallback to another key: a missing, refused or used up key leaves that bookmaker without new prices.
+`PULSE_PRO` stays with tennis and handball. Only the manual, separately approved Pulse research workflows still name it.
+Requests of December before the split are counted against every key. To go back, revert the change.

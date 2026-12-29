@@ -55,7 +55,7 @@ class FortunaSlots(unittest.TestCase):
         self.folder.mkdir(parents=True)
         (self.root/'claims').mkdir()
         self.temp.mkdir()
-        self.env = dict(BOOK='fortuna',PULSE_PRO='synthetic-key',GITHUB_RUN_ID='999')
+        self.env = dict(BOOK='fortuna',PULSE_B='synthetic-key',GITHUB_RUN_ID='999')
         stack.enter_context(patch.dict(os.environ,self.env,clear=True))
         stack.enter_context(patch.object(ttbt_pulse_daily,'timestamp',return_value=self.now))
         stack.enter_context(patch.object(ttbt_fortuna,'timestamp',return_value=self.now))
@@ -101,7 +101,7 @@ class FortunaSlots(unittest.TestCase):
         os.environ['SLOT']=slot
         self.claim_path=self.root/'claims'/slot
         self.claim_path.write_text(self.env['GITHUB_RUN_ID'])
-        self.assertTrue(allowed(self.root/'claims',slot))
+        self.assertTrue(allowed(self.root/'claims',slot,'fortuna'))
         self.assertEqual(RUN,2)
 
     def fake_board(self,*replies):
@@ -142,10 +142,10 @@ class FortunaSlots(unittest.TestCase):
         self.assertEqual(len(opener.calls),count)
         for url,headers,_ in opener.calls:
             self.assertIn('/api/fortuna-sk/table-tennis/leagues/TT%20Elite%20Series/events',url)
-            self.assertEqual(headers['X-secret'],self.env['PULSE_PRO'])
+            self.assertEqual(headers['X-secret'],self.env['PULSE_B'])
         log=self.temp/'spent'
         self.assertEqual(log.read_text(),f'fortuna {count}\n')
-        self.assertTrue(record(self.root/'claims',os.environ['SLOT'],log))
+        self.assertTrue(record(self.root/'claims',os.environ['SLOT'],'fortuna',log))
         self.assertEqual(load(Path(str(self.claim_path)+'.calls'))['calls'],count)
 
     def scenario(self,entry):

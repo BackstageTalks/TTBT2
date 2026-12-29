@@ -1,6 +1,6 @@
 name: TTBT TT hourly
 # The external cron owns the time and frequency. One dispatch is one Pulse request, two when it has to be repeated. The cron names the bookmaker in `book`.
-# ttbt_budget.py is the only cap: a hard stop at 30,000 requests a month.
+# Each bookmaker has its own free key. ttbt_budget.py is the only cap: a hard stop at 500 requests a month per key.
 # GitHub schedules proved unreliable, so each dispatch also settles results and starts a missing full run.
 on:
   workflow_dispatch:
@@ -57,24 +57,28 @@ jobs:
           fi
           slot=$(TZ=Europe/Bratislava date +%F-h%H%M)
           if test -e "claims/$slot"; then exit 0; fi
-          env -u SPORT_DATA_TOKEN python3 ../ttbt_budget.py claims "$slot"
+          book=$(env -u SPORT_DATA_TOKEN python3 ../ttbt_keys.py)
+          env -u SPORT_DATA_TOKEN python3 ../ttbt_budget.py claims "$slot" "$book" --reserve
           echo "$GITHUB_RUN_ID" > "claims/$slot"
-          git add "claims/$slot"
+          git add "claims/$slot" "claims/$slot.calls"
           git commit -m "Reserve $slot"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state
           echo "SLOT=$slot" >> "$GITHUB_ENV"
-          echo "BOOK=$(env -u SPORT_DATA_TOKEN python3 ../ttbt_keys.py)" >> "$GITHUB_ENV"
+          echo "BOOK=$book" >> "$GITHUB_ENV"
           echo "active=true" >> "$GITHUB_OUTPUT"
       - name: Collect one selected bookmaker and add qualifying picks
         if: steps.reserve.outputs.active == 'true'
         env:
-          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          # Only the key of the selected bookmaker enters this step.
+          PULSE_M: ${{ env.BOOK == 'nike' && secrets.PULSE_M || '' }}
+          PULSE_B: ${{ env.BOOK == 'fortuna' && secrets.PULSE_B || '' }}
+          PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
         run: |
           source scripts/quiet.sh
           mkdir capture
           # A failed read is reported at the end, after the rest is saved.
           python3 ttbt_hourly.py || touch board-failed
-          python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
+          python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
           python3 ttbt_issue_guard.py
           test ! -f capture/fortuna-partial-board || echo "::warning::Fortuna board is paginated; only the first page was read" >&3
           test ! -f capture/fortuna-ambiguous-link || echo "::warning::Fortuna ambiguous official matches excluded" >&3

@@ -11,7 +11,7 @@ from ttbt_coverage import targets
 import ttbt_nike
 from ttbt_rich import capture_shadow
 import json
-from ttbt_keys import board, KEY
+from ttbt_keys import board
 from ttbt_ledger import load, publish, write_once, normalize, preview
 
 
@@ -57,7 +57,7 @@ def run(root, temp, slot, book="nike"):
 
     summary = {}
     calls = 0
-    env = {KEY:os.environ[KEY]}
+    env = os.environ    # holds only the key of the selected bookmaker
     roots = {"czech":root, "elite":root/"elite"}
     failures = []
     sequence = ("elite",) if follow else (("nike",) if book=="nike" else ())    # explicit Tipsport/Fortuna read in their own script
