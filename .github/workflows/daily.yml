@@ -47,8 +47,8 @@ jobs:
           slot=$(TZ=Europe/Bratislava date +%F)-$((10#$(TZ=Europe/Bratislava date +%H)/6))
           mkdir -p claims
           if test -e "claims/$slot"; then exit 0; fi
-          PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot"
           book=$(PYTHONPATH=.. python3 ../ttbt_keys.py)
+          PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot" "$book"
           echo "BOOK=$book" >> "$GITHUB_ENV"
           echo "SLOT=$slot" >> "$GITHUB_ENV"
           echo "active=true" >> "$GITHUB_OUTPUT"
@@ -101,9 +101,9 @@ jobs:
           slot=$(TZ=Europe/Bratislava date +%F)-$((10#$(TZ=Europe/Bratislava date +%H)/6))
           test "$slot" = "$SLOT"  # Never carry a forecast preflight across a reservation boundary.
           if test -e "claims/$slot"; then exit 0; fi
-          env -u SPORT_DATA_TOKEN PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot"
+          env -u SPORT_DATA_TOKEN PYTHONPATH=.. python3 ../ttbt_budget.py claims "$slot" "$BOOK" --reserve
           echo "$GITHUB_RUN_ID" > "claims/$slot"
-          git add "claims/$slot"
+          git add "claims/$slot" "claims/$slot.calls"
           git commit -m "Reserve $slot"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state
           bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
@@ -112,13 +112,16 @@ jobs:
       - name: Collect and score
         if: steps.reserve.outputs.active == 'true'
         env:
-          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          # Only the key of the selected bookmaker enters this step.
+          PULSE_M: ${{ env.BOOK == 'nike' && secrets.PULSE_M || '' }}
+          PULSE_B: ${{ env.BOOK == 'fortuna' && secrets.PULSE_B || '' }}
+          PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
         run: |
           source scripts/quiet.sh
           python3 ttbt_run.py
           test "$BOOK" != tipsport || python3 ttbt_tipsport.py || touch board-failed
           test "$BOOK" != fortuna || python3 ttbt_fortuna.py || touch board-failed
-          python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
+          python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
           python3 ttbt_issue_guard.py
           test ! -f capture/fortuna-partial-board || echo "::warning::Fortuna board is paginated; only the first page was read" >&3
           test ! -f capture/fortuna-ambiguous-link || echo "::warning::Fortuna ambiguous official matches excluded" >&3

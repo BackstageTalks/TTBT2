@@ -59,14 +59,14 @@ class DailyTests(unittest.TestCase):
         self.assertNotIn("secret",json.dumps(p).lower())
 
     def test_one_key_and_no_unconfigured_claim(self):
-        self.assertEqual(choose_key({"PULSE_PRO":"p","PULSE_M":"m"}),("PRO","p"))
+        self.assertEqual(choose_key({"PULSE_BT":"b","PULSE_M":""}),("BT","b"))
         with self.assertRaises(ValueError):
-            choose_key({"PULSE_M":"m"})
+            choose_key({"PULSE_PRO":"p","PULSE_M":"m"})
         with self.assertRaises(ValueError):
             choose_key({"PULSE_PRO":" m"})
         with tempfile.TemporaryDirectory() as work:
             opener=FakeOpen()
-            with self.assertRaisesRegex(ValueError,"missing"):
+            with self.assertRaisesRegex(ValueError,"exactly one"):
                 capture(work,{},opener=opener,now=lambda:AT,pause=lambda _:None)
             self.assertEqual(list(Path(work).iterdir()),[])
             self.assertFalse(opener.calls)

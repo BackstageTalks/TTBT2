@@ -1,45 +1,57 @@
-"""Hard monthly stop of the paid Pulse plan, counted from pushed reservations.
+"""Hard monthly stop of each free Pulse key, counted from pushed reservations.
 
-BlinQ tennis spends from the same 30,000 with its own count, about 1,000 a month.
+Every bookmaker has its own key (ttbt_keys.KEYS) and its own 500 requests a month.
 """
 import json
 import sys
 from pathlib import Path
 
-LIMIT = 30_000
-BOOKS = 1     # one selected bookmaker per dispatch (ttbt_keys.chosen)
-RUN = 2*BOOKS # it may need its one retry
-UNKNOWN = 6   # a claim without its count may be an older run of three bookmakers
+LIMIT = 500   # requests a month of one key
+RUN = 2       # one request, it may need its one retry
+UNKNOWN = 6   # an old claim without its count may be a run of three bookmakers
 
 
-def spent(claims, month):
+def spent(claims, month, book):
+    """Claims from before the split name no bookmaker, so they count against every key."""
     total = 0
     for path in claims.iterdir():
         name = path.name
         if not name.startswith(month+'-') or name.endswith(('.calls','.unused','.backup')):
             continue
         actual = claims/(name+'.calls')
-        total += json.loads(actual.read_text())['calls'] if actual.exists() else UNKNOWN
+        row = json.loads(actual.read_text()) if actual.exists() else dict(calls=UNKNOWN)
+        if row.get('book',book)==book:
+            total += row['calls']
     return total
 
 
-def record(claims, slot, log):
-    """Save the actual spend, only when the bookmaker reported it."""
+def save(claims, slot, book, calls):
+    (claims/(slot+'.calls')).write_text(json.dumps(dict(slot=slot,book=book,calls=calls)))
+
+
+def record(claims, slot, book, log):
+    """Replace the reservation with the actual spend, only when the bookmaker reported it."""
     rows = [line.split() for line in log.read_text().splitlines()] if log.exists() else []
-    if len({book for book,_ in rows})<BOOKS:
+    if not rows or {name for name,_ in rows}!={book}:
         return False
-    (claims/(slot+'.calls')).write_text(json.dumps(dict(slot=slot,calls=sum(int(n) for _,n in rows))))
+    save(claims,slot,book,sum(int(n) for _,n in rows))
     return True
 
 
-def allowed(claims, slot):
-    return spent(claims,slot[:7])+RUN<=LIMIT
+def allowed(claims, slot, book):
+    return spent(claims,slot[:7],book)+RUN<=LIMIT
 
 
 if __name__=='__main__':
-    folder,slot = Path(sys.argv[1]),sys.argv[2]
-    if sys.argv[3:4]==['--record']:
-        print('Actual spend saved',record(folder,slot,Path(sys.argv[4])))
+    from ttbt_keys import KEYS
+    folder,slot,book = Path(sys.argv[1]),sys.argv[2],sys.argv[3]
+    if book not in KEYS:
+        raise SystemExit('unknown bookmaker')
+    if sys.argv[4:5]==['--record']:
+        print('Actual spend saved',record(folder,slot,book,Path(sys.argv[5])))
         sys.exit(0)
-    print('Pulse month',slot[:7],spent(folder,slot[:7]),'of',LIMIT,file=sys.stderr)
-    sys.exit(0 if allowed(folder,slot) else 3)
+    print('Pulse month',slot[:7],book,spent(folder,slot[:7],book),'of',LIMIT,file=sys.stderr)
+    if not allowed(folder,slot,book):
+        sys.exit(3)
+    if sys.argv[4:5]==['--reserve']:
+        save(folder,slot,book,RUN)    # stays if the run dies before it reports its spend

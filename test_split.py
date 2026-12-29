@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from scripts import private_repo
+from ttbt_keys import KEYS
 
 ROOT = Path(__file__).parent
 REPO = "BackstageTalks/Invented-private"
@@ -106,7 +107,12 @@ class SplitSecurity(unittest.TestCase):
         self.assertTrue((ROOT/".github/workflows/display.yml").is_file())
         for p in ("daily.yml","hourly.yml"):
             text=(ROOT/".github/workflows"/p).read_text()
-            self.assertLess(text.index("private-git.sh push origin HEAD:ttbt-state"),text.index("PULSE_PRO:"))
+            self.assertLess(text.index("private-git.sh push origin HEAD:ttbt-state"),text.index("PULSE_M:"))
+            self.assertNotIn("PULSE_PRO",text)    # stays with tennis and handball
+            for book,key in KEYS.items():
+                self.assertIn(f"{key}: ${{{{ env.BOOK == '{book}' && secrets.{key} || '' }}}}",text)
+            self.assertEqual(text.count("secrets.PULSE"),3)
+            self.assertIn('git add "claims/$slot" "claims/$slot.calls"',text)
             self.assertIn("steps.reserve.outputs.active == 'true'",text)
 
 if __name__ == "__main__":

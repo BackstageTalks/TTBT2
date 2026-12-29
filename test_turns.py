@@ -31,7 +31,7 @@ class Turns(unittest.TestCase):
     def test_full_run_leaves_explicit_other_books_to_own_script(self):
         now = datetime(2026,12,23,10,tzinfo=timezone.utc)
         with tempfile.TemporaryDirectory() as t, patch.object(ttbt_run,'timestamp',lambda:now), \
-                patch.object(ttbt_run,'board') as board, patch.dict('os.environ',PULSE_PRO='x'), \
+                patch.object(ttbt_run,'board') as board, patch.dict('os.environ',PULSE_M='x'), \
                 patch.object(ttbt_run.ttbt_nike,'evaluate',lambda root:{}):
             root,temp = Path(t)/'state',Path(t)/'capture'
             (root/'claims').mkdir(parents=True), (root/'elite').mkdir(), temp.mkdir()

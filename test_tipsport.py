@@ -63,15 +63,20 @@ class Tipsport(unittest.TestCase):
         body = dict(total=1,events=[self.r if book=='tipsport' else self.base.r])
         net,waits = FakeOpen(*(r or body for r in replies)),[]
         with tempfile.TemporaryDirectory() as tmp:
-            manifest,path,used = board(Path(tmp),dict(PULSE_PRO='paid'),book,net,pause=waits.append)
+            manifest,path,used = board(Path(tmp),dict(PULSE_PRO='paid',PULSE_M='nike-key',PULSE_BT='tipsport-key'),book,net,pause=waits.append)
             self.assertEqual((Path(tmp)/'spent').read_text(),f'{book} {used}\n')
             return manifest['status'],path.exists(),used,net.calls,waits
 
-    def test_one_key_for_every_bookmaker(self):
+    def test_own_key_of_each_bookmaker(self):
         status,saved,used,calls,waits = self.read([None])
         self.assertEqual((status,saved,used,waits),('complete',True,1,[]))
         self.assertIn('/api/tipsport/table-tennis/leagues/TT%20Elite%20Series/events',calls[0][0])
-        self.assertEqual(calls[0][1].get('X-secret'),'paid')
+        self.assertEqual(calls[0][1].get('X-secret'),'tipsport-key')
+        self.assertEqual(self.read([None],'nike')[3][0][1].get('X-secret'),'nike-key')
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError,'exactly one'):
+            net = FakeOpen()
+            board(Path(tmp),dict(PULSE_PRO='paid',PULSE_M='nike-key'),'tipsport',net)    # no borrowing
+        self.assertEqual(net.calls,[])
 
     def test_one_more_try_after_a_minute(self):
         for error in (URLError('down'),HTTPError('https://x',503,'',{},None),HTTPError('https://x',429,'',{},None)):

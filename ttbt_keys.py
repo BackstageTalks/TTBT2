@@ -1,7 +1,8 @@
-"""One paid Pulse key, PULSE_PRO, for every bookmaker: 30,000 requests a month shared with BlinQ tennis.
+"""One free Pulse key per bookmaker, 500 requests a month each (ttbt_budget.py).
 
-The plan allows one request a minute per bookmaker. A busy minute (HTTP 429, the tennis collector may
-have just asked the same bookmaker) or an outage gets one more try after a full minute. A refused key does not.
+A bookmaker is read only with its own key: never another key, never the paid PULSE_PRO of tennis and handball.
+A missing, refused or used up key means no prices of that bookmaker, not a request from elsewhere.
+A busy minute (HTTP 429) or an outage gets one more try after a full minute. A refused key does not.
 """
 import os
 import time
@@ -9,7 +10,7 @@ from pathlib import Path
 from ttbt_pulse_daily import TZ,capture,timestamp
 
 FOLDER = dict(nike='elite-nike-sk-',tipsport='elite-tipsport-',fortuna='elite-fortuna-sk-')
-KEY = 'PULSE_PRO'
+KEYS = dict(nike='PULSE_M',fortuna='PULSE_B',tipsport='PULSE_BT')    # owner decision of 29 December 2026
 GAP = 61
 TURNS = ('nike','tipsport')    # unchanged automatic even and odd hours in Bratislava
 BOOKMAKERS = (*TURNS,'fortuna')    # Fortuna is an explicit choice, not an extra request
@@ -40,7 +41,7 @@ def board(temp,env,book,opener=None,pause=time.sleep):
     if book not in BOOKMAKERS:
         raise ValueError('unknown bookmaker')
     def read(folder):
-        manifest = capture(folder,{KEY:env.get(KEY)},opener=opener,pages=0,league='TT Elite Series',nike=book=='nike',tipsport=book=='tipsport')
+        manifest = capture(folder,{KEYS[book]:env.get(KEYS[book])},opener=opener,pages=0,league='TT Elite Series',nike=book=='nike',tipsport=book=='tipsport')
         return manifest,folder/(FOLDER[book]+manifest['local_day'])/'board.json'
     manifest,path = read(Path(temp))
     spent = len(manifest['attempts'])

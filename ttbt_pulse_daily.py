@@ -34,12 +34,14 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def choose_key(env):
-    key = env.get("PULSE_PRO")
-    if not key:
-        raise ValueError("PULSE_PRO missing; no request sent")
+    """The single key handed to this read. Two keys at once would hide which account pays."""
+    found = [name for name in ("PULSE_PRO","PULSE_M","PULSE_B","PULSE_BT") if env.get(name)]
+    if len(found) != 1:
+        raise ValueError("exactly one Pulse key is required; no request sent")
+    key = env[found[0]]
     if key != key.strip() or "\r" in key or "\n" in key:
-        raise ValueError("PULSE_PRO is misconfigured; no request sent")
-    return "PRO", key
+        raise ValueError(found[0]+" is misconfigured; no request sent")
+    return found[0].removeprefix("PULSE_"), key
 
 
 def timestamp():

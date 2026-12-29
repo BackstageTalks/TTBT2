@@ -52,7 +52,7 @@ class Overnight(unittest.TestCase):
         paid=steps['Collect and score']
         for s in (official,freeze,saved,ready,reserve):
             self.assertNotIn('continue-on-error',s)
-            self.assertNotIn('PULSE_PRO:',s)
+            self.assertNotIn('PULSE_',s)
         self.assertIn("steps.official.outcome == 'success'",freeze)
         self.assertIn("steps.independent.outcome == 'success'",saved)
         self.assertIn("steps.independent-save.outcome == 'success'",ready)
@@ -60,7 +60,7 @@ class Overnight(unittest.TestCase):
         self.assertIn("steps.reserve.outputs.active == 'true'",paid)
         self.assertLess(workflow.index('id: official'),workflow.index('id: independent'))
         self.assertLess(workflow.index('id: independent-save'),workflow.index('id: reserve'))
-        self.assertLess(workflow.index('id: reserve'),workflow.index('PULSE_PRO:'))
+        self.assertLess(workflow.index('id: reserve'),workflow.index('PULSE_M:'))
         self.assertIn('test "$slot" = "$SLOT"',reserve)
         for stage in (saved,reserve):
             self.assertIn('private-git.sh push origin HEAD:ttbt-state',stage)
