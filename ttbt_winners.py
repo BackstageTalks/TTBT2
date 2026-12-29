@@ -4,8 +4,9 @@ Every pick that meets the TOP rule except its odds floor of 1.50 is added on top
 
 Fixtures come from the V3 forecasts. V5 rates them at the freeze.
 Frozen once, before kickoff, and never ranked by price. Prices are attached for information only:
-the first one per bookmaker seen before kickoff. No units and no ROI are computed here. A pick that had
-a fresh Slovak price at its freeze keeps it as a receipt, the only price that BlinQ may count units from.
+the first one per bookmaker seen before kickoff. No units and no ROI are computed here. A pick keeps one
+Slovak price as a receipt, the only price that BlinQ may count units from: the fresh one known at the
+freeze, otherwise the first one seen before kickoff.
 """
 from collections import Counter
 from datetime import datetime,time,timedelta
@@ -92,13 +93,13 @@ def books(p,quotes,now):
 
 
 def receipt(p,quotes):
-    """Keep once the saved Slovak price that was already known, and fresh, when the pick was frozen."""
+    """Keep once the first saved Slovak price: fresh at the freeze, or seen later but before kickoff."""
     if 'receipt' in p:
         return
     frozen = parse_time(p['frozen'])
     for q in sorted(quotes,key=lambda q:(parse_time(q['observed']),q['bookmaker'])):
         seen = parse_time(q['observed'])
-        if (q['provider']=='Pulse' and q['bookmaker'] in SLOVAK and parse_time(p['issued'])<=seen<=frozen<=seen+FRESH
+        if (q['provider']=='Pulse' and q['bookmaker'] in SLOVAK and parse_time(p['issued'])<=seen<parse_time(p['start']) and frozen<=seen+FRESH
                 and len(q['odds'])==2 and dict(book=q['bookmaker'],price=q['odds'][p['side']]) in p['books']):
             p['receipt'] = dict(book=q['bookmaker'],price=q['odds'][p['side']],observed=q['observed'])
             return
