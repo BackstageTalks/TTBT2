@@ -30,9 +30,6 @@ jobs:
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
           TTD: ${{ secrets.TTD }}
-          SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
-          RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
-          RAPIDAPI_KEY_TTTBT: ${{ secrets.RAPIDAPI_KEY_TTTBT }}
         run: |
           source scripts/quiet.sh
           python3 ttbt_settle_checked.py
