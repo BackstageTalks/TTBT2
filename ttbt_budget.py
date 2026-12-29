@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 LIMIT = 30_000
-BOOKS = 1     # Niké or Tipsport, one per dispatch (ttbt_keys.chosen)
+BOOKS = 1     # one selected bookmaker per dispatch (ttbt_keys.chosen)
 RUN = 2*BOOKS # it may need its one retry
 UNKNOWN = 6   # a claim without its count may be an older run of three bookmakers
 

@@ -60,7 +60,7 @@ def run(root, temp, slot, book="nike"):
     env = {KEY:os.environ[KEY]}
     roots = {"czech":root, "elite":root/"elite"}
     failures = []
-    sequence = ("elite",) if follow else (("nike",) if book=="nike" else ())    # ttbt_tipsport.py reads the other turn
+    sequence = ("elite",) if follow else (("nike",) if book=="nike" else ())    # explicit Tipsport/Fortuna read in their own script
     for code in sequence:
         if summary or failures:
             time.sleep(1.25)

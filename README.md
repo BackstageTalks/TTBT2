@@ -50,6 +50,12 @@ priceable fixture before reserving or calling Pulse. A failed preflight leaves t
 for the next ordinary external dispatch; there is no immediate catch-up or extra quota.
 Daily and hourly new-issuance gates share the same private run-local official refresh proof.
 Public TOP and its private comparisons only consider accepted new quotes from that run.
+Both clock inputs accept an explicit `book=fortuna` in place of (not alongside) another
+bookmaker. `auto` remains Niké in even hours and Tipsport in odd hours; changing the external
+rotation is a separate operator decision. Fortuna uses the existing SK endpoint and one
+reserved board (at most one same-book retry), with no extra page or bookmaker fallback. A
+partial paginated response is not evidence of full coverage. Measure distinct, freshly
+linked pre-start eligible fixtures per slot before choosing a different rotation.
 LOCKS remain odds-independent but require an exact fixture from the current successful official
 refresh. Settlement is independent of price collection and never freezes a new pick. Retain the old
 provider budgets and concurrency groups. Run bulk research/coverage
