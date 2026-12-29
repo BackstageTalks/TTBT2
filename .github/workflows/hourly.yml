@@ -103,6 +103,12 @@ jobs:
       - name: Settle finished picks without Pulse
         id: settle
         if: always() && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
+        env:
+          TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
+          TTD: ${{ secrets.TTD }}
+          SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
+          RAPIDAPI_KEY_TTTBT: ${{ secrets.RAPIDAPI_KEY_TTTBT }}
         run: |
           source scripts/quiet.sh
           python3 ttbt_settle_checked.py
@@ -116,6 +122,7 @@ jobs:
           source ../scripts/quiet.sh
           set -eu
           git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
+          if test -f elite/api-results.json; then git add elite/api-results.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Refresh verified TT results"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)

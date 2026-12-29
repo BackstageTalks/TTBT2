@@ -1,5 +1,6 @@
 """Refresh only tournaments with open TT display picks. No odds API."""
 from datetime import timedelta
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -7,6 +8,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from ttbt import parse_time
+import ttbt_api_results as api
 from ttbt_elite_live import ingest
 from ttbt_official_elite import SOURCE,WARSAW,list_tournaments
 from ttbt_rich import NAME,load
@@ -117,9 +119,31 @@ def refresh(root):
     print('Eligible for settlement',len(targets))
     # Also reconcile already-imported official finals against the derived board.
     # This never freezes new picks or changes any issued forecast ledger.
-    updated=collect(elite,targets) if targets else cards
+    use_api=api.enabled(os.environ)
+    if use_api:
+        # Two agreeing feeds settle the board; the website gets the rest an hour after the start,
+        # or at once when a feed does not answer.
+        agreed,healthy=api.refresh(elite,targets,cards,checked,os.environ)
+        print('Agreed by both feeds',sum(u in agreed for u in targets),'feeds answered',healthy)
+        targets={u:t for u,t in targets.items() if u not in agreed}
+        issued_targets&=set(targets)
+        if healthy:
+            targets={u:t for u,t in targets.items() if checked-parse_time(cards[u][1])>=api.WEB_AFTER}
+    blocked=None
+    try:
+        updated=collect(elite,targets) if targets else cards
+    except OSError as exc:
+        # The website refused or did not answer. With the feeds on, that waits for the next run.
+        if not use_api:
+            raise
+        blocked,updated=exc,cards
     now=timestamp()
     render(root,root/'TTBT.html',now,only_if_changed=True)
+    if use_api and api.conflicts(elite,updated,now):
+        print('The website contradicts an agreed result')
+        (root.parent/'tt-overdue').touch()
+    if blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets):
+        raise blocked
     overdue=[i for i in issued_targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
     print('Overdue',len(overdue))
     if overdue:
