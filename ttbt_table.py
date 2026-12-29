@@ -46,6 +46,8 @@ def build(root,now):
         return -7 <= (parse_time(start).astimezone(TZ).date()-day).days <= 1
 
     cards = load(root/"elite/official.json")
+    from ttbt_api_results import load as agreed_results, overlay
+    cards = overlay(cards,agreed_results(root/"elite"),now)
     for path in sorted((root/"elite/independent").glob("*.json")):
         for key,p in load(path).items():
             if not in_window(p["start"]):
