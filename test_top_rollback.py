@@ -31,6 +31,9 @@ class TopRollback(unittest.TestCase):
         cards={i:[i,start,'a','b',None,None,'','scheduled','A','B',now.isoformat()] for i in fs}
         old=freeze([],{'prior':dict(fs['prior'],match_a=.8,model='elite-v5-01')},cards,before,True,FINAL)
         self.assertEqual(list(old[0]['picks']),['prior'])
+        # Same already-issued fixture gets a new, otherwise qualifying SK quote.
+        # Neither restored TOP nor prospective shadow may count it again.
+        fs['prior']['quotes'].extend(f(.83,[1.7,2.1])['quotes'])
         with tempfile.TemporaryDirectory() as t:
             root=Path(t); folder=root/NAME; folder.mkdir()
             (root/'official.json').write_text(json.dumps(cards))
@@ -56,6 +59,7 @@ class TopRollback(unittest.TestCase):
                 shadow=read('rule-v5-shadow.json')
                 self.assertEqual(set(shadow[0]['picks']),{'v3','v5'})
                 self.assertEqual(shadow[0]['rule'],V5_SHADOW['name'])
+                self.assertEqual(sorted(p['rank'] for p in shadow[0]['picks'].values()),[2,3])
                 self.assertTrue(all(p['model']=='elite-v5-01' for p in shadow[0]['picks'].values()))
                 score=read('rule-score.json')['rules']
                 self.assertEqual([score[r['name']]['pending'] for r in (FINAL,RESTORED,V5_SHADOW,FINAL_LOW)],[1,1,2,1])
@@ -65,6 +69,18 @@ class TopRollback(unittest.TestCase):
             self.assertEqual(read('daily150.json'),first)
             self.assertEqual(read('rule-v5-shadow.json'),shadow)
             self.assertEqual(read('forecasts.json'),fs)
+
+    def test_comparator_preserves_remaining_daily_cap(self):
+        now=RESTORE_SWITCH+timedelta(minutes=1)
+        start=(now+timedelta(hours=1)).isoformat()
+        f=dict(start=start,players=['a','b'],ids=['A','B'],issued=now.isoformat(),match_a=.8,
+               quotes=[dict(provider='Pulse',bookmaker='Niké SK',source='https://www.nike.sk/tipovanie/zapas/1',observed=now.isoformat(),odds=[1.6,2.4])])
+        fs={'a':f,'b':f}
+        cards={i:[i,start,'a','b',None,None,'','scheduled','A','B',now.isoformat()] for i in fs}
+        self.assertEqual(freeze([],fs,cards,now,True,V5_SHADOW,daily_taken_offset=100),[])
+        batch,=freeze([],fs,cards,now,True,V5_SHADOW,daily_taken_offset=99)
+        self.assertEqual(len(batch['picks']),1)
+        self.assertEqual(next(iter(batch['picks'].values()))['rank'],100)
 
     def test_v5_unavailable_does_not_block_restored_top(self):
         now=RESTORE_SWITCH+timedelta(minutes=1); start=(now+timedelta(hours=1)).isoformat()

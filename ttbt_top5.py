@@ -119,14 +119,14 @@ def books(pick,quotes,frozen,now):
             pick.setdefault('skipped',[]).append(q['bookmaker'])
 
 
-def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
+def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0):
     public_wide = daily and rule['name'] in SK_CONTRACT_NAMES
     since = RESTORE_SWITCH if rule['name'] in (RESTORED['name'],V5_SHADOW['name']) else PUBLIC_WIDE_SWITCH
     if public_wide and now<since:
         return prior
     used = {i for batch in prior for i in batch['eligible']}
     today = betting_day(now)
-    taken = sum(len(b['picks']) for b in prior if local_day(b['frozen'])==today)
+    taken = daily_taken_offset + sum(len(b['picks']) for b in prior if local_day(b['frozen'])==today)
     if daily and taken>=MAX_DAILY:
         return prior
     ranked = []
@@ -242,7 +242,7 @@ def measure_links(root,batches,forecasts,cards,now):
 
 
 def rated(root,forecasts,cards,now):
-    """The same upcoming fixtures and prices with the probability of V5. Without V5 there are no new picks."""
+    """The same upcoming fixtures and prices with the probability of V5. Without V5 there are no new V5 picks."""
     import ttbt_elite_v5 as v5
     ahead = {i:p for i,p in forecasts.items() if i in cards and cards[i][7]=='scheduled' and parse_time(p['start'])>now}
     try:
@@ -284,9 +284,17 @@ def update(root,now,eligible_quotes=None):
     shadow_path = folder/'rule-v5-shadow.json'
     if now>=RESTORE_SWITCH or shadow_path.exists():
         shadow = load(shadow_path) if shadow_path.exists() else []
-        policies.append((shadow_path,shadow,V5_SHADOW,RESTORE_SWITCH,final))
+        # Both prospective policies start with the same prior public opportunities
+        # and already-consumed daily cap. New restored TOP rows must NOT be excluded
+        # from the independent comparator.
+        prior_public = [b for b in issued if parse_time(b['frozen'])<RESTORE_SWITCH]
+        prior_used = {i for b in prior_public for i in b['eligible']}
+        shadow_source = {i:p for i,p in final.items() if i not in prior_used}
+        shadow_cap_offset = sum(len(b['picks']) for b in prior_public if local_day(b['frozen'])==betting_day(now))
+        policies.append((shadow_path,shadow,V5_SHADOW,RESTORE_SWITCH,shadow_source))
     for path,prior,rule,since,source in policies:
-        daily = freeze(prior,source,cards,now,daily=True,rule=rule)
+        daily = freeze(prior,source,cards,now,daily=True,rule=rule,
+                       daily_taken_offset=shadow_cap_offset if path==shadow_path else 0)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
