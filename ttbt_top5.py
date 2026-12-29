@@ -21,7 +21,11 @@ PUBLIC_WIDE = dict(WIDE,name='p72-m50-o150-public')
 # Owner trial of the same day: TOP takes picks from 60 %. LOCKS and its picks below 1.50 stay at 72 %.
 FINAL = dict(PUBLIC_WIDE,name='p60-m50-o150-v5',probability=.60)
 FINAL_LOW = dict(LOW,name='p72-m60-o140-v5')
-PUBLIC_NAMES = (PUBLIC_WIDE['name'],FINAL['name'])    # first Slovak price, never changed later
+# Owner decision 29 Dec: restore yesterday's V3/72% TOP only.
+RESTORED = dict(PUBLIC_WIDE,name='p72-m50-o150-v3-restored')
+V5_SHADOW = dict(FINAL,name='p60-m50-o150-v5-shadow')
+PUBLIC_NAMES = (PUBLIC_WIDE['name'],FINAL['name'],RESTORED['name'])
+SK_CONTRACT_NAMES = (*PUBLIC_NAMES,V5_SHADOW['name'])    # first verified Slovak price, never changed later
 # The former public rule. It runs on privately for comparison and stays the V4 shadow filter.
 OLD = dict(name='p60-o150',probability=.60,market=0,odds=1.50)
 UNLINKED_REVIEW = 50    # settled unlinked picks of the public rule before blocking is judged
@@ -33,10 +37,13 @@ SWITCH = datetime(2026,12,23,5,tzinfo=timezone.utc)    # comparison starts with 
 FLOOR_SWITCH = datetime(2026,12,24,11,tzinfo=timezone.utc)    # the floor of 1.50
 PUBLIC_WIDE_SWITCH = datetime(2026,12,26,5,tzinfo=timezone.utc)  # 06:00 Bratislava, prospective only
 
-FINAL_SWITCH = datetime(2026,12,29,5,tzinfo=timezone.utc)    # 06:00 Bratislava, a whole betting day has one model
+FINAL_SWITCH = datetime(2026,12,29,5,tzinfo=timezone.utc)
+RESTORE_SWITCH = datetime(2026,12,29,12,15,36,tzinfo=timezone.utc)    # owner decision, prospective only
 
 
 def public_rule(now):
+    if now>=RESTORE_SWITCH:
+        return RESTORED
     if now>=FINAL_SWITCH:
         return FINAL
     return PUBLIC_WIDE if now>=PUBLIC_WIDE_SWITCH else RULE
@@ -91,7 +98,7 @@ def books(pick,quotes,frozen,now):
     """
     # Newly issued public TOP contracts retain their original price and book.
     # The legacy daily and private shadow book-mean rule remains untouched.
-    if pick.get('rule') in PUBLIC_NAMES or now>=parse_time(pick['start']):
+    if pick.get('rule') in SK_CONTRACT_NAMES or now>=parse_time(pick['start']):
         return
     floor = pick.get('floor',OLD['odds'])    # picks of the former rule keep theirs
     rows = pick.setdefault('books',[dict(book=pick['quote']['bookmaker'],price=pick['price'],
@@ -112,13 +119,14 @@ def books(pick,quotes,frozen,now):
             pick.setdefault('skipped',[]).append(q['bookmaker'])
 
 
-def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
-    public_wide = daily and rule['name'] in PUBLIC_NAMES
-    if public_wide and now<PUBLIC_WIDE_SWITCH:
+def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0):
+    public_wide = daily and rule['name'] in SK_CONTRACT_NAMES
+    since = RESTORE_SWITCH if rule['name'] in (RESTORED['name'],V5_SHADOW['name']) else PUBLIC_WIDE_SWITCH
+    if public_wide and now<since:
         return prior
     used = {i for batch in prior for i in batch['eligible']}
     today = betting_day(now)
-    taken = sum(len(b['picks']) for b in prior if local_day(b['frozen'])==today)
+    taken = daily_taken_offset + sum(len(b['picks']) for b in prior if local_day(b['frozen'])==today)
     if daily and taken>=MAX_DAILY:
         return prior
     ranked = []
@@ -138,7 +146,7 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE):
             prices = [q for q in prices if qualifies(rule,confidence,q['odds'],int(p['match_a']<.5))]
             if public_wide:
                 prices = [q for q in prices if verified_sk_quote(q)
-                          and parse_time(q['observed'])>=PUBLIC_WIDE_SWITCH]
+                          and parse_time(q['observed'])>=since]
         if prices:
             quote = min(prices,key=lambda q:(parse_time(q['observed']),q['bookmaker']))
             ranked.append((max(p['match_a'],1-p['match_a']),i,quote))
@@ -234,13 +242,13 @@ def measure_links(root,batches,forecasts,cards,now):
 
 
 def rated(root,forecasts,cards,now):
-    """The same upcoming fixtures and prices with the probability of V5. Without V5 there are no new picks."""
+    """The same upcoming fixtures and prices with the probability of V5. Without V5 there are no new V5 picks."""
     import ttbt_elite_v5 as v5
     ahead = {i:p for i,p in forecasts.items() if i in cards and cards[i][7]=='scheduled' and parse_time(p['start'])>now}
     try:
         chance = v5.predict(root,ahead,now) if ahead else {}
     except Exception as e:
-        print('::warning::V5 unavailable, no new public picks:',type(e).__name__)
+        print('::warning::V5 unavailable, no new V5 picks:',type(e).__name__)
         return {}
     return {i:dict(ahead[i],match_a=q,model=v5.VERSION) for i,q in chance.items() if isfinite(q) and 0<q<1}
 
@@ -265,14 +273,29 @@ def update(root,now,eligible_quotes=None):
     low_path,wide_path = folder/'rule-140.json',folder/'rule-wide.json'
     low = load(low_path) if low_path.exists() else json.loads(json.dumps(legacy_issued))
     wide = load(wide_path) if wide_path.exists() else []
-    # TOP and the LOCKS picks below its floor use the final model. The other rules stay on V3 for comparison.
+    # V5 remains the LOCKS lower-floor model and a prospective private TOP comparator.
     final = rated(root,fresh,cards,now) if now>=FINAL_SWITCH else fresh
     low_rule = FINAL_LOW if now>=FINAL_SWITCH else LOW
     score = {}
     batches_by_rule = {}
-    for path,prior,rule,since in ((daily_path,issued,public_rule(now),FLOOR_SWITCH),(old_path,former,OLD,SWITCH),
-                                  (low_path,low,low_rule,SWITCH),(wide_path,wide,WIDE,FLOOR_SWITCH)):
-        daily = freeze(prior,final if path in (daily_path,low_path) else fresh,cards,now,daily=True,rule=rule)
+    policies = [(daily_path,issued,public_rule(now),FLOOR_SWITCH,final if now<RESTORE_SWITCH else fresh),
+                (old_path,former,OLD,SWITCH,fresh),(low_path,low,low_rule,SWITCH,final),
+                (wide_path,wide,WIDE,FLOOR_SWITCH,fresh)]
+    shadow_path = folder/'rule-v5-shadow.json'
+    if now>=RESTORE_SWITCH or shadow_path.exists():
+        shadow = load(shadow_path) if shadow_path.exists() else []
+        # Both prospective policies start with the same pre-rollout public opportunities
+        # and already-consumed daily cap, including old V5 issued after the decision.
+        # New restored TOP rows must NOT be excluded
+        # from the independent comparator.
+        prior_public = [b for b in issued if b.get('rule')!=RESTORED['name']]
+        prior_used = {i for b in prior_public for i in b['eligible']}
+        shadow_source = {i:p for i,p in final.items() if i not in prior_used}
+        shadow_cap_offset = sum(len(b['picks']) for b in prior_public if local_day(b['frozen'])==betting_day(now))
+        policies.append((shadow_path,shadow,V5_SHADOW,RESTORE_SWITCH,shadow_source))
+    for path,prior,rule,since,source in policies:
+        daily = freeze(prior,source,cards,now,daily=True,rule=rule,
+                       daily_taken_offset=shadow_cap_offset if path==shadow_path else 0)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
@@ -284,7 +307,8 @@ def update(root,now,eligible_quotes=None):
             # the report even if the deploy occurred after the cutover.
             groups = ((RULE,[b for b in daily if b.get('rule') not in PUBLIC_NAMES],FLOOR_SWITCH),
                       (PUBLIC_WIDE,[b for b in daily if b.get('rule')==PUBLIC_WIDE['name']],PUBLIC_WIDE_SWITCH),
-                      (FINAL,[b for b in daily if b.get('rule')==FINAL['name']],FINAL_SWITCH))
+                      (FINAL,[b for b in daily if b.get('rule')==FINAL['name']],FINAL_SWITCH),
+                      (RESTORED,[b for b in daily if b.get('rule')==RESTORED['name']],RESTORE_SWITCH))
         elif path==low_path:
             # One private ledger, scored by the model that made the picks.
             groups = ((LOW,[b for b in daily if b.get('rule')!=FINAL_LOW['name']],SWITCH),
@@ -293,7 +317,8 @@ def update(root,now,eligible_quotes=None):
             groups = ((rule,daily,since),)
         for group_rule,group,group_since in groups:
             if (group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH
-                    or group_rule['name'] in (FINAL['name'],FINAL_LOW['name']) and now<FINAL_SWITCH) and not group:
+                    or group_rule['name'] in (FINAL['name'],FINAL_LOW['name']) and now<FINAL_SWITCH
+                    or group_rule['name'] in (RESTORED['name'],V5_SHADOW['name']) and now<RESTORE_SWITCH) and not group:
                 continue
             batches_by_rule[group_rule['name']] = group
             measured = [b for b in group if parse_time(b['frozen'])>=group_since]
