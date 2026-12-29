@@ -126,7 +126,18 @@ class Agreement(unittest.TestCase):
             self.assertEqual(api.load(elite),stored)
         for bad in ({},dict(start=c[1]),dict(start=c[1],ids=c[8:10],score=[3,3],agreed=NOW.isoformat()),
                     dict(start=c[1],ids=c[8:10],score=None,agreed=NOW.isoformat()),None):
-            self.assertFalse(api.receipt(bad,c))
+            self.assertFalse(api.receipt(bad,c,NOW))
+
+    def test_result_from_the_future_is_nowhere(self):
+        c = card(1)
+        later = {c[0]:dict(start=c[1],ids=c[8:10],score=[3,1],agreed=(NOW+timedelta(days=1)).isoformat())}
+        with tempfile.TemporaryDirectory() as d:
+            elite = Path(d)
+            api.save(elite,later)
+            self.assertEqual(self.run_feeds(elite,[],[],c)[0],{})
+            self.assertEqual(api.overlay({c[0]:c},later,NOW),{c[0]:c})
+            self.assertEqual(api.conflicts(elite,{c[0]:[*c[:4],1,3,c[6],'final',*c[8:]]},NOW),[])
+            self.assertEqual(api.load(elite),later)
 
     def test_refused_accounts_count_towards_the_cap(self):
         c = card(1)
@@ -240,6 +251,27 @@ class Settlement(unittest.TestCase):
         with patch.dict(os.environ,{},clear=True):
             self.assertEqual(api.overlay({c[0]:c},a,NOW)[c[0]][4:6],[3,1])
             self.assertEqual(api.overlay({c[0]:c},{},NOW),{c[0]:c})
+
+    def test_contradiction_is_reported_once_with_the_feeds_off(self):
+        c = card(1)
+        final = {c[0]:[*c[:4],1,3,c[6],'final',*c[8:]]}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)/'state'
+            folder = root/'elite'/display.NAME
+            folder.mkdir(parents=True)
+            (folder/'daily150.json').write_text('[]')
+            (root/'elite/official.json').write_text(json.dumps(final))
+            api.save(root/'elite',{c[0]:dict(start=c[1],ids=c[8:10],score=[3,1],agreed=NOW.isoformat())})
+            marker = Path(d)/'tt-overdue'
+            with patch.dict(os.environ,{},clear=True),patch.object(display,'timestamp',return_value=NOW),patch.object(display,'render'), \
+                    patch.object(api,'refresh') as feeds:
+                display.refresh(root)
+                self.assertTrue(marker.exists())
+                marker.unlink()
+                display.refresh(root)
+                self.assertFalse(marker.exists())
+                feeds.assert_not_called()
+            self.assertEqual(api.load(root/'elite')[c[0]]['score'],[3,1])
 
     def test_off_is_the_previous_behaviour(self):
         refused = HTTPError('https://x.test',429,'no',{},None)

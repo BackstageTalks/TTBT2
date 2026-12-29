@@ -139,7 +139,8 @@ def refresh(root):
         blocked,updated=exc,cards
     now=timestamp()
     render(root,root/'TTBT.html',now,only_if_changed=True)
-    if use_api and api.conflicts(elite,updated,now):
+    # Also with the feeds off: a kept result still decides the board and the check costs no request.
+    if api.conflicts(elite,updated,now):
         print('The website contradicts an agreed result')
         (root.parent/'tt-overdue').touch()
     late=blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets)

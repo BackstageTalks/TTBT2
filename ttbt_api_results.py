@@ -176,10 +176,10 @@ def save(elite,data):
     (elite/FILE).write_text(json.dumps(data,sort_keys=True,ensure_ascii=False),encoding='utf8')
 
 
-def receipt(a,card):
-    """Whether a stored result belongs to exactly this official match: same start and same ordered players."""
+def receipt(a,card,now):
+    """Whether a stored result belongs to exactly this official match (same start, same ordered players) and is known by now."""
     try:
-        return (a['start'],a['ids'])==(card[1],card[8:10]) and valid(*a['score']) and parse_time(a['start'])<parse_time(a['agreed'])
+        return (a['start'],a['ids'])==(card[1],card[8:10]) and valid(*a['score']) and parse_time(a['start'])<parse_time(a['agreed'])<=now
     except (KeyError,TypeError,ValueError,AttributeError):
         return False
 
@@ -210,7 +210,7 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
                     data[uid] = dict(start=c[1],ids=c[8:10],score=got[1][uid],agreed=now.isoformat(),
                                      sources=['matchstat'],confirmed_by='tabletennisdata')
     save(elite,data)
-    return {u:a for u,a in data.items() if u in cards and receipt(a,cards[u])},healthy
+    return {u:a for u,a in data.items() if u in cards and receipt(a,cards[u],now)},healthy
 
 
 def overlay(cards,agreed,now):
@@ -222,7 +222,7 @@ def overlay(cards,agreed,now):
     out = dict(cards)
     for uid,a in agreed.items():
         c = cards.get(uid)
-        if not c or not receipt(a,c) or parse_time(a['agreed'])>now:
+        if not c or not receipt(a,c,now):
             continue
         if c[7]!='final' or c[4:6]!=a['score']:
             out[uid] = [*c[:4],*a['score'],c[6],'final',c[8],c[9],a['agreed'],*c[11:]]
@@ -232,7 +232,7 @@ def overlay(cards,agreed,now):
 def conflicts(elite,cards,now):
     """Agreed results that the official website contradicts, each reported once."""
     data = load(elite)
-    new = [u for u,a in data.items() if u in cards and receipt(a,cards[u]) and 'conflict' not in a
+    new = [u for u,a in data.items() if u in cards and receipt(a,cards[u],now) and 'conflict' not in a
            and cards[u][7]=='final' and cards[u][4:6]!=a['score']]
     for u in new:
         data[u]['conflict'] = dict(official=cards[u][4:6],seen=now.isoformat())
