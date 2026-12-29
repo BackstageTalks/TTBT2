@@ -110,12 +110,12 @@ def read(diagnostic):
             spent.write(f'{book} 0\n')
         raise SystemExit(0)
     diagnostic.stage = 'OFFICIAL_REFRESH'
-    targets,refused = ready(elite,targets,timestamp)
+    targets,confirmed,refused = ready(elite,targets,timestamp)
     if refused:
         Path('capture/schedule-reused').write_text(failure_code(refused))
     diagnostic.stage = 'ISSUE_PROOF'
     checked = timestamp()
-    fresh = prepare(elite,Path('capture'),checked,checked-CURRENT,scope=set(targets))
+    fresh = prepare(elite,Path('capture'),checked,checked-CURRENT,scope=set(targets),locks=confirmed)
     if not set(targets) & fresh:
         diagnostic.stage = 'ZERO_SPEND'
         with Path('capture/spent').open('x') as spent:

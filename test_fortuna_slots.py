@@ -124,7 +124,12 @@ class FortunaSlots(unittest.TestCase):
     def hourly(self,refresh=True):
         self.claim(self.local_day+'-h1610')
         if refresh:
-            self.stack.enter_context(patch('ttbt_settle_display.collect'))
+            # The rows are past the reuse window, this run confirms them.
+            path,cards=self.elite/'official.json',load(self.elite/'official.json')
+            def seen(at):
+                save(path,{i:[*c[:10],at.isoformat(),c[11]] if c[7]=='scheduled' else c for i,c in cards.items()})
+            seen(self.now-timedelta(minutes=90))
+            self.stack.enter_context(patch('ttbt_settle_display.collect',side_effect=lambda *_:seen(self.now)))
         with self.assertRaises(SystemExit) as result:
             runpy.run_module('ttbt_hourly',run_name='__main__')
         self.assertEqual(result.exception.code,0)

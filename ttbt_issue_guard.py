@@ -15,8 +15,12 @@ def fingerprint(quote):
                                      ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
 
 
-def prepare(root,temp,now,refresh_started,scope=None):
-    """Call only after a successful authoritative refresh and before asking for prices."""
+def prepare(root,temp,now,refresh_started,scope=None,locks=None):
+    """Call after the official refresh and before asking for prices.
+
+    `locks` names the fixtures confirmed by this run when others rest on an earlier, still current row.
+    Those may get a price, whose bookmaker confirms players and kickoff, but no new LOCKS pick.
+    """
     if refresh_started>now:
         raise ValueError('official refresh is in the future')
     forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
@@ -25,7 +29,8 @@ def prepare(root,temp,now,refresh_started,scope=None):
         fresh.intersection_update(scope)
     if fresh:
         prior = {i:sorted({fingerprint(q) for q in forecasts[i]['quotes']}) for i in sorted(fresh)}
-        write_once(temp/MARKER,dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior))
+        write_once(temp/MARKER,dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior,
+                                  locks=sorted(fresh if locks is None else fresh & set(locks))))
     return fresh
 
 
@@ -54,7 +59,7 @@ def issue(root,temp,now,price_failed=False):
     if fresh:
         from ttbt_winners import update
         try:
-            update(root,now,eligible_ids=fresh)
+            update(root,now,eligible_ids=fresh & set(proof['locks']))    # receipts of issued picks go on either way
         except Exception as exc:
             # Keep the existing odds-independent LOCKS failure isolation.
             print('::warning::Winner predictions unavailable',type(exc).__name__)
