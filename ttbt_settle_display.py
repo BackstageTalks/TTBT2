@@ -85,6 +85,37 @@ def upcoming(forecasts,cards,now,horizon=timedelta(hours=6),winners=()):
     return targets
 
 
+REUSE = timedelta(minutes=75)    # an official page is not asked for again within this time
+CURRENT = timedelta(hours=2)     # the limit of every price and issue check, unchanged
+
+
+def aged(targets,cards,now,limit):
+    """Targets of the tournaments with any row older than the limit. One page holds a whole tournament."""
+    old={t for uid,t in targets.items() if not timedelta(0)<=now-parse_time(cards[uid][10])<=limit}
+    return {uid:t for uid,t in targets.items() if t in old}
+
+
+def ready(elite,targets,clock=timestamp):
+    """Targets with a current official schedule and the refresh error, if any.
+
+    The website is asked only for tournaments past REUSE. When it refuses or is down, rows still inside
+    CURRENT keep the price read alive and older ones are left out. A conflicting page always stops the run.
+    """
+    path=elite/'official.json'
+    old,error=aged(targets,load(path),clock(),REUSE),None
+    if old:
+        try:
+            collect(elite,old)
+        except (OSError,ValueError) as exc:
+            if isinstance(exc,ValueError) and str(exc)!='missing tournament listing':
+                raise
+            if len(aged(targets,load(path),clock(),CURRENT))==len(targets):
+                raise
+            error=exc
+    late=aged(targets,load(path),clock(),CURRENT)
+    return {uid:t for uid,t in targets.items() if uid not in late},error
+
+
 def collect(elite,targets):
     with tempfile.TemporaryDirectory() as temp:
         folder=Path(temp)

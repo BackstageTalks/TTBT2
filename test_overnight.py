@@ -117,13 +117,13 @@ class Overnight(unittest.TestCase):
         self.assertFalse(ttbt_rich.fresh_frozen_forecasts({uid:card},{uid:pred},NOW))
         self.assertFalse(ttbt_rich.fresh_frozen_forecasts({}, {},NOW))
 
-    def hourly(self, collected, error=None):
+    def hourly(self, collected, error=None, seen=timedelta(hours=3)):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/'capture').mkdir()
             (root/'state/claims').mkdir(parents=True)
             (root/'state/claims'/SLOT).write_text('123')
-            uid,card,pred=invented(1)
+            uid,card,pred=invented(1,observed=NOW-seen)
             pred['quotes']=[dict(provider='Pulse',bookmaker='Niké SK',observed=(NOW-timedelta(minutes=1)).isoformat(),
                                  source='https://www.nike.sk/tipovanie/zapas/123',odds=[1.65,2.1])]
             elite=root/'state/elite'
@@ -189,7 +189,7 @@ class Overnight(unittest.TestCase):
                      patch.object(ttbt_keys,'board',return_value=(dict(status='complete',attempts=[dict(http_status=200)]),receipt,1)) as board, \
                      patch.object(ttbt_rich,'quotes') as quotes:
                     runpy.run_module('ttbt_hourly',run_name='__main__')
-                    collect.assert_called_once()
+                    collect.assert_not_called()    # the page was read a moment ago
                     board.assert_called_once()
                     quotes.assert_called_once()
                     self.assertFalse((root/'capture/spent').exists())

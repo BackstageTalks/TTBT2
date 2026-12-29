@@ -94,3 +94,7 @@ Each bookmaker is read only with its own free key: Niké `PULSE_M`, Fortuna `PUL
 no fallback to another key: a missing, refused or used up key leaves that bookmaker without new prices.
 `PULSE_PRO` stays with tennis and handball. Only the manual, separately approved Pulse research workflows still name it.
 Requests of December before the split are counted against every key. To go back, revert the change.
+
+An hourly read asks the official website only for tournaments whose rows are older than 75 minutes. When the
+website refuses, rows up to two hours old still allow the read and the run shows a warning. The two hour limit
+of every price and issue check is unchanged. A page that contradicts a stored result always stops the run.
