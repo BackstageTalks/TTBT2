@@ -4,13 +4,15 @@ Winner prices join the frozen forecasts like those of Niké and Tipsport. Sets, 
 handicaps are archived for ttbt_offer_totals.py, which scores them privately.
 """
 import os
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 from ttbt_keys import board
 from ttbt_ledger import load,normalize,parse_time,publish
+from ttbt_elite_live import link
 from ttbt_pulse_daily import timestamp,TZ
 from ttbt_issue_guard import MARKER
-from ttbt_rich import quotes
+from ttbt_rich import NAME, fresh_frozen_forecasts, quotes
 
 
 def collect(elite,temp,env,opener=None):
@@ -28,9 +30,22 @@ def collect(elite,temp,env,opener=None):
     # Fail before appending quotes when the board has a conflicting identity.
     if audit['counts']['quarantined_conflicting_ids']:
         return False
-    # Normalization also retains scheduled fixtures without an active moneyline.
-    # They are useful to the archive, but must not be converted to float prices.
-    quotes(elite,timestamp(),fixtures=[f for f in fixtures if f[6] and f[7]])
+    # Native IDs can differ even when two rows link to the same official match.
+    # Count all linked rows (including unpriced rows) before accepting any price.
+    links = link(load(elite/'official.json'),fixtures,now)
+    counts = Counter(ref['official_event'] for ref in links.values())
+    ambiguous = {uid for uid,count in counts.items() if count>1}
+    accepted = [f for f in fixtures if f[6] and f[7] and f[0] in links
+                and links[f[0]]['official_event'] not in ambiguous]
+    quotes(elite,timestamp(),fixtures=accepted)
+    if ambiguous:
+        print('::warning::Fortuna ambiguous official matches excluded',len(ambiguous))
+        (temp/'fortuna-ambiguous-link').touch()
+        # The legacy private archive rereads the unfiltered receipt and would
+        # reintroduce the duplicate identity in its totals market mapping.
+        # Keep the independent verified winner prices, but skip that archive.
+        (temp/'fortuna-archive-degraded').touch()
+        return True
     # other_issued=5 uses up the old five-a-day ledger: picks come only from ttbt_top5.py.
     try:
         publish(elite,[path],now,(),'elite',5,board_only=True)
@@ -54,7 +69,16 @@ def daily_slot(root,temp,env,now):
     began,refresh_started = map(parse_time,(proof['began'],proof['refresh_started']))
     if not proof['prior'] or not refresh_started<=began<=now or now-began>timedelta(minutes=12):
         raise ValueError('missing or expired issuance proof')
-    return collect(root/'elite',temp,env)
+    elite = root/'elite'
+    forecasts,cards = load(elite/NAME/'forecasts.json'),load(elite/'official.json')
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    if not fresh.intersection(proof['prior']):
+        # A long reservation/preflight may leave no safely priceable fixture.
+        # Preserve the claim, record zero actual spend and do not call Pulse.
+        with (temp/'spent').open('x') as spent:
+            spent.write('fortuna 0\n')
+        return True
+    return collect(elite,temp,env)
 
 
 if __name__=='__main__':

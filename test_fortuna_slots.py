@@ -31,7 +31,7 @@ class WorkflowSlot(unittest.TestCase):
             self.assertIn('default: auto',data)
             self.assertLess(data.index('python3 ttbt_issue_guard.py'),data.index('python3 ttbt_offer_totals.py state'))
             self.assertIn('python3 ttbt_offer_totals.py state || echo',data)
-            for marker in ('fortuna-partial-board','fortuna-archive-degraded'):
+            for marker in ('fortuna-partial-board','fortuna-archive-degraded','fortuna-ambiguous-link'):
                 line=next(l for l in data.splitlines() if marker in l)
                 self.assertIn('>&3',line)
         daily=(workflows/'daily.yml').read_text()
@@ -216,6 +216,24 @@ class FortunaSlots(unittest.TestCase):
         self.assertIn(good,load(self.folder/'daily150.json')[0]['picks'])
         self.assertTrue((self.temp/'fortuna-archive-degraded').exists())
 
+    def test_distinct_native_events_for_same_official_id_never_issue_ambiguous_prices(self):
+        ambiguous,g=self.add(1,odds=(1.61,2.7))
+        good,h=self.add(2,odds=(1.7,2.5))
+        other={**g,'eventId':'ufo:mtch:test-duplicate','betradarId':'99999'}
+        # Distinct native IDs and a second valid price pair; normalizer alone does not quarantine.
+        import copy
+        other=copy.deepcopy(other)
+        other['markets'][0]['selections'][1]['odds']=1.8
+        self.write()
+        opener,_=self.fake_board(dict(events=[g,other,h],total=3))
+        self.hourly()
+        self.verify_calls(opener,1)
+        self.assertEqual(issue(self.elite,self.temp,self.now)['priced'],1)
+        self.assertFalse(load(self.folder/'forecasts.json')[ambiguous]['quotes'])
+        self.assertEqual(set(load(self.folder/'daily150.json')[0]['picks']),{good})
+        self.assertTrue((self.temp/'fortuna-ambiguous-link').exists())
+        self.assertFalse(list(self.elite.glob('issues/*/*.json')))
+
     def test_partial_board_is_one_request_without_followup(self):
         self.add(1)
         self.write()
@@ -248,6 +266,17 @@ class FortunaSlots(unittest.TestCase):
         with self.assertRaises(ValueError):
             ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now+timedelta(minutes=13))
         self.assertFalse(opener.calls)
+
+    def test_daily_stale_target_rechecked_before_payment(self):
+        self.add(1,ahead=6)
+        self.write()
+        self.claim(self.local_day+'-2')
+        self.assertTrue(prepare(self.elite,self.temp,self.now,self.now))
+        opener,_=self.fake_board(dict(events=[],total=0))
+        # Proof remains within twelve minutes, but kickoff is now only three minutes away.
+        self.assertTrue(ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now+timedelta(minutes=3)))
+        self.verify_calls(opener,0)
+        self.assertFalse((self.temp/'unhealthy').exists())
 
     def test_failed_auth_stops_and_does_not_issue_top(self):
         self.add(1)
