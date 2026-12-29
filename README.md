@@ -63,12 +63,20 @@ stop and drain new dispatches and runs, restore the receiving repository identit
 then re-enable only the old production jobs using the same private state and claims. Do not rewrite
 the state branch or reset API budget claims.
 
-## Final public model
+## Public TOP and LOCKS
 
-From the betting day of 29 December 2026 (06:00 Bratislava) V5 gives the probability of every new
-public TOP pick and of the LOCKS picks below its odds floor. TOP needs the model at
-least 60 % (owner trial, before 72 %), odds from 1.50 and the bookmaker without margin at least 50 %.
-LOCKS stays at 72 %, also below 1.50. Every pick keeps its probability, so the picks from 72 % can be
-scored apart from the same ledger. The trial is judged after 100 settled picks. Issued picks never change. If V5
-is unavailable no new public pick is made; there is no silent return to V3. V3 keeps running in the
-private comparison rules. Results of the two models are scored apart.
+The 29 December 2026 morning TOP trial used V5 from 60 %. The restoration in #13 uses V3
+from 72 % for new TOP picks with a verified Slovak price from the current run. The price must
+be at least 1.50 and the same bookmaker's probability after removing the margin at least 50 %.
+The earliest eligible observation is 12:15:36 UTC on 29 December. The stored rule identifies
+each batch, including V5 batches issued between that decision and deployment. Existing ranks,
+prices and predictions stay in the public ledger.
+
+LOCKS continues to use V5 from 72 %. Its extra lower-price picks require an original price
+on the selected side of at least 1.40 and strictly below 1.50. A later average cannot change
+eligibility. A pick outside that band must meet the regular LOCKS checks and daily limit.
+
+The separate prospective V5 TOP comparison uses the same Slovak price conditions and the
+remaining daily capacity at the switch. It reuses V5 predictions and stays private. A missing
+or failed V5 prediction cannot substitute for V3. A failed private comparison leaves its score
+unavailable and does not block public issuance. Review results after 100 settled picks.

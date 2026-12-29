@@ -89,6 +89,10 @@ def qualifies(rule,probability,odds,side):
             and odds[1-side]/sum(odds)>=rule['market'])
 
 
+def valid_probability(value):
+    return type(value) in (float,int) and 0<value<1
+
+
 def books(pick,quotes,frozen,now):
     """First price per bookmaker seen from the freeze until kickoff. The pick price is their mean.
 
@@ -132,8 +136,11 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0)
     ranked = []
     for i,p in forecasts.items():
         r = cards.get(i)
-        if (i in used or not r or r[7]!='scheduled' or r[1]!=p['start'] or
+        if (i in used or not valid_probability(p.get('match_a')) or not r or r[7]!='scheduled' or r[1]!=p['start'] or
                 r[8:10]!=p['ids'] or parse_time(p['start'])<=now+timedelta(minutes=5)):
+            continue
+        # Native V3 forecasts predate model labels. Never relabel another model as V3.
+        if rule['name']==RESTORED['name'] and p.get('model','elite-v3-01')!='elite-v3-01':
             continue
         if daily and local_day(p['start'])!=today:
             continue
@@ -247,10 +254,28 @@ def rated(root,forecasts,cards,now):
     ahead = {i:p for i,p in forecasts.items() if i in cards and cards[i][7]=='scheduled' and parse_time(p['start'])>now}
     try:
         chance = v5.predict(root,ahead,now) if ahead else {}
+        return {i:dict(ahead[i],match_a=q,model=v5.VERSION) for i,q in chance.items()
+                if i in ahead and valid_probability(q)}
     except Exception as e:
         print('::warning::V5 unavailable, no new V5 picks:',type(e).__name__)
         return {}
-    return {i:dict(ahead[i],match_a=q,model=v5.VERSION) for i,q in chance.items() if isfinite(q) and 0<q<1}
+
+
+def compare_v5(folder,issued,final,cards,now):
+    """Keep the original public cap and exclusions. New V3 picks remain comparable."""
+    path = folder/'rule-v5-shadow.json'
+    shadow = load(path) if path.exists() else []
+    if not isinstance(shadow,list) or any(b.get('rule')!=V5_SHADOW['name'] or
+            parse_time(b['frozen'])<RESTORE_SWITCH for b in shadow):
+        raise ValueError('invalid V5 comparison ledger')
+    historical = [b for b in issued if b.get('rule')!=RESTORED['name']]
+    used = {i for b in historical for i in b['eligible']}
+    offset = sum(len(b['picks']) for b in historical if local_day(b['frozen'])==betting_day(now))
+    available = {i:p for i,p in final.items() if i not in used}
+    shadow = freeze(shadow,available,cards,now,daily=True,rule=V5_SHADOW,daily_taken_offset=offset)
+    metrics = {k:v for k,v in summary(shadow,cards,now).items() if k!='items'}
+    save(path,shadow)
+    return shadow,metrics
 
 
 def update(root,now,eligible_quotes=None):
@@ -281,21 +306,8 @@ def update(root,now,eligible_quotes=None):
     policies = [(daily_path,issued,public_rule(now),FLOOR_SWITCH,final if now<RESTORE_SWITCH else fresh),
                 (old_path,former,OLD,SWITCH,fresh),(low_path,low,low_rule,SWITCH,final),
                 (wide_path,wide,WIDE,FLOOR_SWITCH,fresh)]
-    shadow_path = folder/'rule-v5-shadow.json'
-    if now>=RESTORE_SWITCH or shadow_path.exists():
-        shadow = load(shadow_path) if shadow_path.exists() else []
-        # Both prospective policies start with the same pre-rollout public opportunities
-        # and already-consumed daily cap, including old V5 issued after the decision.
-        # New restored TOP rows must NOT be excluded
-        # from the independent comparator.
-        prior_public = [b for b in issued if b.get('rule')!=RESTORED['name']]
-        prior_used = {i for b in prior_public for i in b['eligible']}
-        shadow_source = {i:p for i,p in final.items() if i not in prior_used}
-        shadow_cap_offset = sum(len(b['picks']) for b in prior_public if local_day(b['frozen'])==betting_day(now))
-        policies.append((shadow_path,shadow,V5_SHADOW,RESTORE_SWITCH,shadow_source))
     for path,prior,rule,since,source in policies:
-        daily = freeze(prior,source,cards,now,daily=True,rule=rule,
-                       daily_taken_offset=shadow_cap_offset if path==shadow_path else 0)
+        daily = freeze(prior,source,cards,now,daily=True,rule=rule)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
@@ -318,11 +330,19 @@ def update(root,now,eligible_quotes=None):
         for group_rule,group,group_since in groups:
             if (group_rule['name']==PUBLIC_WIDE['name'] and now<PUBLIC_WIDE_SWITCH
                     or group_rule['name'] in (FINAL['name'],FINAL_LOW['name']) and now<FINAL_SWITCH
-                    or group_rule['name'] in (RESTORED['name'],V5_SHADOW['name']) and now<RESTORE_SWITCH) and not group:
+                    or group_rule['name']==RESTORED['name'] and now<RESTORE_SWITCH) and not group:
                 continue
             batches_by_rule[group_rule['name']] = group
             measured = [b for b in group if parse_time(b['frozen'])>=group_since]
             score[group_rule['name']] = {k:v for k,v in summary(measured,cards,now).items() if k!='items'}
+    if now>=RESTORE_SWITCH:
+        # An unavailable private comparison must not abort the current TOP or LOCKS run.
+        try:
+            shadow,metrics = compare_v5(folder,issued,final,cards,now)
+            batches_by_rule[V5_SHADOW['name']] = shadow
+            score[V5_SHADOW['name']] = metrics
+        except Exception as e:
+            print('::warning::V5 TOP comparison unavailable:',type(e).__name__)
     save(folder/'rule-score.json',dict(since=SWITCH.isoformat(),review_after=REVIEW,rules=score))
     print('Rules since the switch',score)
     try:
