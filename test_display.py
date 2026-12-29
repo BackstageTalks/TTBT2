@@ -1,4 +1,5 @@
 import unittest
+from copy import deepcopy
 from datetime import date
 from ttbt_display import project
 
@@ -41,7 +42,7 @@ class Display(unittest.TestCase):
         self.assertEqual(project(data,date(2026,12,23))['winners'],{'2026-12-22':[dict(
             start=item['start'],players=['a','b'],rank=1,score=[3,1],side=0,probability=.8,books=[],observed=item['frozen'])]})
         proof = dict(book='Niké SK',price=1.4,observed='2026-12-22T08:59:00+00:00')
-        kept = dict(data,winners=dict(items=[dict(item,receipt=dict(proof,source='x'))]))
+        kept = dict(data,winners=dict(items=[dict(item,books=[dict(book=proof['book'],price=proof['price'])],receipt=dict(proof,source='x'))]))
         self.assertEqual(project(kept,date(2026,12,23))['winners']['2026-12-22'][0]['yield_quote'],proof)
         # TOP took the match later, maybe on the other side: the issued row and its loss stay.
         pick = dict(item,side=1-item['side'],price=1.6,quote=dict(observed=item['start'],bookmaker='Niké SK'))
@@ -49,6 +50,25 @@ class Display(unittest.TestCase):
         self.assertEqual(project(both,date(2026,12,23))['winners'],project(data,date(2026,12,23))['winners'])
         del data['winners']
         self.assertEqual(project(data,date(2026,12,23))['winners'],{})
+
+    def test_invalid_optional_receipt_does_not_prevent_board_projection(self):
+        item = dict(start='2026-12-23T15:00:00Z',players=['a','b'],rank=1,score=None,
+                    side=0,probability=.8,status='pending',frozen='2026-12-23T09:00:00Z',
+                    books=[dict(book='Niké SK',price=1.4)])
+        stamp='2026-12-23T12:00:00Z'
+        receipt=dict(book='Niké SK',price=1.4,observed=stamp)
+        for q in (dict(receipt,observed='2026-12-23T12:00:01Z'),
+                  dict(receipt,observed=item['start']),dict(receipt,observed='2026-12-23T08:49:59Z'),
+                  dict(receipt,price=1.5),dict(receipt,book='Tipsport'),{},None,{'book':'Niké SK'}):
+            stored=dict(item,receipt=q)
+            data=dict(generated=stamp,daily150={'5':{'items':[]}},winners=dict(items=[stored]))
+            before=deepcopy(data)
+            row=project(data,date(2026,12,23))['winners']['2026-12-23'][0]
+            self.assertNotIn('yield_quote',row,q)
+            self.assertEqual(row['books'],item['books'])
+            self.assertEqual(data,before)
+        data=dict(generated=stamp,daily150={'5':{'items':[]}},winners=dict(items=[dict(item,receipt=receipt)]))
+        self.assertEqual(project(data,date(2026,12,23))['winners']['2026-12-23'][0]['yield_quote'],receipt)
 
     def test_settlement_scope(self):
         from datetime import timedelta

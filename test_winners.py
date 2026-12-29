@@ -71,7 +71,7 @@ class Winners(unittest.TestCase):
             p['issued'] = (NOW-timedelta(hours=1)).isoformat()
             books(p,quotes,NOW+timedelta(minutes=after))
             for _ in range(2):    # once kept, later prices change nothing
-                winners.receipt(p,quotes)
+                winners.receipt(p,quotes,NOW+timedelta(minutes=after))
                 quotes = [*quotes,q(-10,9.9,'Fortuna SK')]
             return p.get('receipt')
         good = dict(book='Niké SK',price=1.3,observed=(NOW-timedelta(minutes=2)).isoformat())

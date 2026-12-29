@@ -120,6 +120,7 @@ jobs:
           set -eu
           git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
           if test -f elite/api-results.json; then git add elite/api-results.json; fi
+          if test -f elite/elite-rich-v3-01/winners.json; then git add elite/elite-rich-v3-01/winners.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Refresh verified TT results"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)

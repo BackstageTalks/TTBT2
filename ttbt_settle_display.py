@@ -13,6 +13,7 @@ from ttbt_elite_live import ingest
 from ttbt_official_elite import SOURCE,WARSAW,list_tournaments
 from ttbt_rich import NAME,load
 from ttbt_table import render,timestamp
+from ttbt_winners import replay_receipts
 
 
 def pending(batches,cards,now):
@@ -138,6 +139,7 @@ def refresh(root):
             raise
         blocked,updated=exc,cards
     now=timestamp()
+    replay_receipts(elite,now)
     render(root,root/'TTBT.html',now,only_if_changed=True)
     # Also with the feed off: a kept result still decides the board and the check costs no request.
     if api.conflicts(elite,updated,now):

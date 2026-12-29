@@ -3,7 +3,8 @@ import gzip
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime,timedelta
+from math import isfinite
 from pathlib import Path
 from urllib.request import Request, urlopen
 from ttbt_pulse_daily import TZ
@@ -35,6 +36,22 @@ def project(data, day):
     return dict(day=str(day),generated=data["generated"],items=items,history=groups,winners=winners(data,day))
 
 
+def yield_quote(p,stamp):
+    """Project optional receipt only when it conforms to the reader; leave the stored row untouched."""
+    try:
+        q = {k:p["receipt"][k] for k in ("book","price","observed")}
+        frozen, seen, start, stamp = (datetime.fromisoformat(v) for v in (p["frozen"],q["observed"],p["start"],stamp))
+        if (all(x.utcoffset() is not None for x in (frozen,seen,start,stamp))
+                and frozen-seen<=timedelta(minutes=10) and seen<start and seen<=stamp
+                and q["book"] in ("Niké SK","Fortuna SK")
+                and type(q["price"]) in (int,float) and isfinite(q["price"]) and q["price"]>1
+                and any(b["book"]==q["book"] and b["price"]==q["price"] for b in p["books"])):
+            return q
+    except (TypeError,ValueError,KeyError,OverflowError):
+        pass
+    return None
+
+
 def winners(data, day):
     """LOCKS by betting day, today included. The prices are information only.
 
@@ -47,8 +64,9 @@ def winners(data, day):
             continue
         row = {k:p[k] for k in ("players","side","probability","rank","start","books")}
         row.update(observed=p["frozen"],score=p["score"] if p["status"] in ("won","lost") else None)
-        if p.get("receipt"):
-            row["yield_quote"] = {k:p["receipt"][k] for k in ("book","price","observed")}
+        quote = yield_quote(p,data["generated"])
+        if quote is not None:
+            row["yield_quote"] = quote
         if p["status"]=="excluded":
             row["excluded"] = True
         groups.setdefault(str(local),[]).append(row)

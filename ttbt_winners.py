@@ -92,17 +92,63 @@ def books(p,quotes,now):
             p['books'].append(dict(book=q['bookmaker'],price=q['odds'][p['side']]))
 
 
-def receipt(p,quotes):
-    """Keep once the first saved Slovak price: fresh at the freeze, or seen later but before kickoff."""
+def matching_forecast(p,forecast):
+    """The dictionary key supplies the fixture ID; ordered IDs and UTC start must agree."""
+    try:
+        ids = p['ids']
+        return (isinstance(ids,list) and len(ids)==2 and all(isinstance(x,str) and x for x in ids)
+                and ids[0]!=ids[1] and forecast['ids']==ids
+                and parse_time(forecast['start'])==parse_time(p['start']))
+    except (KeyError,TypeError,ValueError,AttributeError):
+        return False
+
+
+def receipt(p,quotes,now):
+    """Keep once the first saved Slovak price; never bind a future observation."""
     if 'receipt' in p:
-        return
-    frozen = parse_time(p['frozen'])
-    for q in sorted(quotes,key=lambda q:(parse_time(q['observed']),q['bookmaker'])):
-        seen = parse_time(q['observed'])
-        if (q['provider']=='Pulse' and q['bookmaker'] in SLOVAK and parse_time(p['issued'])<=seen<parse_time(p['start']) and frozen<=seen+FRESH
-                and len(q['odds'])==2 and dict(book=q['bookmaker'],price=q['odds'][p['side']]) in p['books']):
-            p['receipt'] = dict(book=q['bookmaker'],price=q['odds'][p['side']],observed=q['observed'])
-            return
+        return False
+    try:
+        issued,frozen,start = (parse_time(p[k]) for k in ('issued','frozen','start'))
+        side = p['side']
+        if not issued<=frozen<start or frozen>now or type(side) is not int or side not in (0,1):
+            return False
+        candidates = []
+        for q in quotes:
+            try:
+                seen = parse_time(q['observed'])
+                if (q['provider']=='Pulse' and q['bookmaker'] in SLOVAK
+                        and issued<=seen<=now and seen<start and frozen<=seen+FRESH
+                        and len(q['odds'])==2 and all(type(x) in (int,float) and isfinite(x) and x>1 for x in q['odds'])
+                        and dict(book=q['bookmaker'],price=q['odds'][side]) in p['books']):
+                    candidates.append((seen,q['bookmaker'],q))
+            except (KeyError,TypeError,ValueError,AttributeError,OverflowError):
+                continue
+        if candidates:
+            _,_,q = min(candidates,key=lambda x:x[:2])
+            p['receipt'] = dict(book=q['bookmaker'],price=q['odds'][side],observed=q['observed'])
+            return True
+    except (KeyError,TypeError,ValueError,AttributeError,OverflowError):
+        pass
+    return False
+
+
+def replay_receipts(root,now):
+    """Receipt-only replay from existing private state; never freeze, reprice or collect."""
+    folder = root/NAME
+    path, source = folder/'winners.json',folder/'forecasts.json'
+    if not path.exists() or not source.exists():
+        return 0
+    picks,forecasts = load(path),load(source)
+    if not isinstance(picks,dict) or not isinstance(forecasts,dict):
+        raise ValueError('invalid receipt ledger')
+    added = 0
+    for i,p in picks.items():
+        forecast = forecasts.get(i)
+        if isinstance(forecast,dict) and matching_forecast(p,forecast):
+            added += receipt(p,forecast.get('quotes',[]),now)
+    if added:
+        save(path,picks)
+    return added
 
 
 def report(picks,cards,now):
@@ -133,9 +179,9 @@ def update(root,now,eligible_ids=None):
         low = {i:p for i,p in low.items() if i in eligible_ids}
     add_low(picks,low,top,cards,now)
     for i,p in picks.items():
-        if i in forecasts:
+        if i in forecasts and matching_forecast(p,forecasts[i]):
             books(p,forecasts[i]['quotes'],now)
-            receipt(p,forecasts[i]['quotes'])
+            receipt(p,forecasts[i]['quotes'],now)
     save(path,picks)
     # The first picks, before the switch, were made by V3 and carry no model.
     for name in ('elite-v3-01',v5.VERSION):
