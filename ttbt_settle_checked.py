@@ -26,19 +26,26 @@ def failure_code(exc):
 
 def settle(root):
     from ttbt_settle_display import refresh
-    refresh(root)
+    return refresh(root)
+
+
+def report(exc):
+    # Never pass exception text, URLs, response data or identifiers to fd 3.
+    try:
+        os.write(3, f"tt_settle_error={failure_code(exc)}\n".encode("ascii"))
+    except OSError:
+        pass
 
 
 def main():
     try:
-        settle(Path("state"))
+        late = settle(Path("state"))
     except Exception as exc:
-        # Never pass exception text, URLs, response data or identifiers to fd 3.
-        try:
-            os.write(3, f"tt_settle_error={failure_code(exc)}\n".encode("ascii"))
-        except OSError:
-            pass
+        report(exc)
         raise
+    if isinstance(late, Exception):
+        # The state is complete and must be saved; the tt-overdue marker fails the run afterwards.
+        report(late)
 
 
 if __name__ == "__main__":

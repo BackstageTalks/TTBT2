@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 import ttbt_api_results as api
+import ttbt_settle_checked as checked
 import ttbt_settle_display as display
 
 NOW = datetime(2026,1,1,15,tzinfo=timezone.utc)
@@ -44,6 +45,14 @@ class Matching(unittest.TestCase):
         both = {c[0]:c,rival[0]:rival}
         self.assertEqual(api.scores([row(c,'Alfa A.','Beta B.',3,1)],[c[0]],both),{})
         self.assertEqual(api.scores([row(c,'Adam Alfa','Beta B.',3,1)],[c[0]],both),{c[0]:[3,1]})
+
+    def test_row_that_fits_both_ways_decides_nothing(self):
+        c = card(1,a='Adam Alfa',b='Albin Alfa')
+        cards = {c[0]:c}
+        self.assertEqual(api.scores([row(c,'Alfa A.','Alfa A.',3,1)],cards,cards),{})
+        self.assertEqual(api.scores([row(c,'Alfa Adam','Alfa A.',3,1)],cards,cards),{c[0]:[3,1]})
+        self.assertFalse(api.same_name('Alfa A. A.','Adam Alfa'))
+        self.assertTrue(api.same_name('Alfa A. B.','Adam Boris Alfa'))
 
     def test_feed_rows(self):
         m = dict(league='elite',status='finished',kickoff='2026-01-01T14:00:00Z',home_name='A',away_name='B',
@@ -102,6 +111,52 @@ class Agreement(unittest.TestCase):
             self.assertEqual(api.conflicts(Path(d),final,NOW),[])
             self.assertEqual(api.overlay(final,api.load(Path(d)),NOW)[c[0]][4:6],[3,1])
 
+    def test_result_of_a_changed_match_is_left_to_the_website(self):
+        c = card(1)
+        won = [row(c,'Alfa A.','Beta B.',3,1)]
+        with tempfile.TemporaryDirectory() as d:
+            elite = Path(d)
+            self.assertTrue(self.run_feeds(elite,won,won,c)[0])
+            stored = api.load(elite)
+            for changed in ([c[0],(NOW-timedelta(minutes=50)).isoformat(),*c[2:]],[*c[:8],'other',c[9],*c[10:]]):
+                self.assertEqual(self.run_feeds(elite,won,won,changed)[0],{})
+                self.assertEqual(api.overlay({c[0]:changed},stored,NOW),{c[0]:changed})
+                final = {c[0]:[*changed[:4],1,3,c[6],'final',*changed[8:]]}
+                self.assertEqual(api.conflicts(elite,final,NOW),[])
+            self.assertEqual(api.load(elite),stored)
+        for bad in ({},dict(start=c[1]),dict(start=c[1],ids=c[8:10],score=[3,3],agreed=NOW.isoformat()),
+                    dict(start=c[1],ids=c[8:10],score=None,agreed=NOW.isoformat()),None):
+            self.assertFalse(api.receipt(bad,c))
+
+    def test_refused_accounts_count_towards_the_cap(self):
+        c = card(1)
+        tried = []
+        class Opener:
+            def open(self,req,timeout):
+                tried.append(req.get_header('X-rapidapi-key'))
+                raise HTTPError('https://x.test',429,'no',{},None)
+        env = dict(ENV,RAPIDAPI_KEY_HBTBT='h',RAPIDAPI_KEY_TTTBT='t')
+        with self.assertRaises(HTTPError):
+            api.matchstat_read([c[0]],{c[0]:c},env,Opener(),lambda s:None)
+        self.assertEqual(tried,['m','h','t'])
+        many = {f'official-elite:7:{n}':[f'official-elite:7:{n}',(NOW-timedelta(minutes=n)).isoformat(),*c[2:]] for n in range(1,800)}
+        answers = [429,429,b'{"items":[]}',b'{"items":[]}']
+        class Answer:
+            headers = {}
+            def __init__(self,raw): self.raw = raw
+            def __enter__(self): return self
+            def __exit__(self,*a): return False
+            def read(self,n): return self.raw
+        class Mixed:
+            def open(self,req,timeout):
+                a = answers.pop(0)
+                if a==429:
+                    raise HTTPError('https://x.test',429,'no',{},None)
+                return Answer(a)
+        with self.assertRaises(ValueError):
+            api.matchstat_read(list(many),many,env,Mixed(),lambda s:None)
+        self.assertEqual(len(answers),1)
+
     def test_switch(self):
         self.assertTrue(api.enabled(ENV))
         for change in (dict(TTBT_API_RESULTS='off'),dict(TTD=''),dict(SPORTSAPI365_RAPIDAPI_KEY='')):
@@ -115,7 +170,7 @@ class Agreement(unittest.TestCase):
             return b'{"items":[]}'
         with patch.object(api,'fetch',fetch):
             api.matchstat_read(list(cards),cards,ENV,None,lambda s:None)
-        self.assertEqual(len(asked),api.MATCHSTAT_PAGES)
+        self.assertEqual(len(asked),api.MATCHSTAT_REQUESTS)
 
 
 class Settlement(unittest.TestCase):
@@ -151,7 +206,40 @@ class Settlement(unittest.TestCase):
     def test_refused_website_fails_only_after_three_hours(self):
         refused = HTTPError('https://x.test',429,'no',{},None)
         self.assertEqual(self.settle(90,'none',refused)[2:4],(True,None))
-        self.assertIs(self.settle(200,'none',refused)[3],refused)
+        feeds,web,render,error,marker = self.settle(200,'none',refused)
+        self.assertEqual((render,error,marker),(True,None,True))
+
+    def test_result_agreed_beside_a_late_refused_match_is_saved(self):
+        a,b = card(1,minutes=90),card(2,a='Cyril Cee',b='Dano Dee',minutes=300)
+        cards = {a[0]:a,b[0]:b}
+        refused = HTTPError('https://x.test',429,'private',{},None)
+        won = [row(a,'Alfa A.','Beta B.',3,1)]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)/'state'
+            folder = root/'elite'/display.NAME
+            folder.mkdir(parents=True)
+            (folder/'daily150.json').write_text(json.dumps([dict(picks={u:dict(start=c[1],ids=c[8:10],players=c[2:4]) for u,c in cards.items()})]))
+            (root/'elite/official.json').write_text(json.dumps(cards))
+            with patch.dict(os.environ,ENV,clear=True),patch.object(display,'timestamp',return_value=NOW),patch.object(display,'render') as render, \
+                    patch.object(api,'ttd_read',return_value=won),patch.object(api,'matchstat_read',return_value=won), \
+                    patch.object(display,'collect',side_effect=refused) as web,patch.object(checked.os,'write') as public, \
+                    patch.object(checked,'settle',side_effect=lambda _:display.refresh(root)):
+                checked.main()             # exit status 0, so both workflows reach their save step
+            self.assertEqual(list(web.call_args.args[1]),[b[0]])
+            self.assertEqual(list(api.load(root/'elite')),[a[0]])
+            render.assert_called_once()
+            self.assertTrue((Path(d)/'tt-overdue').exists())
+            public.assert_called_once_with(3,b'tt_settle_error=HTTP_429\n')
+        for name in ('hourly','settle'):
+            text = Path(f'.github/workflows/{name}.yml').read_text()
+            self.assertLess(text.index('git add elite/api-results.json'),text.index('test ! -f ../tt-overdue'))
+
+    def test_published_results_survive_the_switch(self):
+        c = card(1)
+        a = {c[0]:dict(start=c[1],ids=c[8:10],score=[3,1],agreed=NOW.isoformat())}
+        with patch.dict(os.environ,{},clear=True):
+            self.assertEqual(api.overlay({c[0]:c},a,NOW)[c[0]][4:6],[3,1])
+            self.assertEqual(api.overlay({c[0]:c},{},NOW),{c[0]:c})
 
     def test_off_is_the_previous_behaviour(self):
         refused = HTTPError('https://x.test',429,'no',{},None)

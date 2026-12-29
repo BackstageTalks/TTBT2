@@ -142,12 +142,15 @@ def refresh(root):
     if use_api and api.conflicts(elite,updated,now):
         print('The website contradicts an agreed result')
         (root.parent/'tt-overdue').touch()
-    if blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets):
-        raise blocked
+    late=blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets)
+    if late:
+        # The marker fails the run after the save step, so results agreed in this run are not lost.
+        (root.parent/'tt-overdue').touch()
     overdue=[i for i in issued_targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
     print('Overdue',len(overdue))
     if overdue:
         (root.parent/'tt-overdue').touch()
+    return blocked if late else None
 
 
 if __name__=='__main__':

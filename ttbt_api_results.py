@@ -23,7 +23,7 @@ FILE = 'api-results.json'
 TTD = 'https://api.tt-lossbeater.com/v1/matches'
 NEAR = timedelta(minutes=20)       # a feed may move a start a little; a wider gap is not the same match
 WEB_AFTER = timedelta(minutes=60)  # from the start: by then both feeds normally have the result
-MATCHSTAT_PAGES = 3                # requests of one run
+MATCHSTAT_REQUESTS = 3             # of one run, refused ones included
 TTD_DAYS = 2
 MAX_BYTES = 5_000_000
 AGENT = 'BlinQ-TTBT/1.0'
@@ -50,7 +50,12 @@ def same_name(a,b):
             if t not in rest:
                 return False
             rest.remove(t)
-        return bool(full) and len(x)>len(full) and all(any(u.startswith(i) for u in rest) for i in x if len(i)==1)
+        for i in (t for t in x if len(t)==1):
+            fits = [u for u in rest if u.startswith(i)]
+            if not fits:
+                return False
+            rest.remove(fits[0])       # one name cannot stand for two initials
+        return bool(full) and len(x)>len(full)
     return sorted(a)==sorted(b) or short(a,b) or short(b,a)
 
 
@@ -68,9 +73,10 @@ def scores(rows,targets,cards):
         for n,(t,home,away,x,y) in enumerate(rows):
             if abs(t-start)>NEAR:
                 continue
+            # A row that fits both ways round counts twice, so it cannot decide who is at home.
             if same_name(home,card[2]) and same_name(away,card[3]):
                 hits.append((n,[x,y]))
-            elif same_name(home,card[3]) and same_name(away,card[2]):
+            if same_name(home,card[3]) and same_name(away,card[2]):
                 hits.append((n,[y,x]))
         if len(hits)==1:
             found[uid] = hits[0]
@@ -129,10 +135,23 @@ def matchstat_rows(payload):
     return rows
 
 
+class Capped:
+    """Counts every attempt, also a refused one that moves on to the next approved account."""
+    def __init__(self,opener,limit):
+        self.opener,self.left = opener,limit
+
+    def open(self,*args,**kwargs):
+        if not self.left:
+            raise ValueError('own request cap')
+        self.left -= 1
+        return self.opener.open(*args,**kwargs)
+
+
 def matchstat_read(targets,cards,env,opener,pause):
     """Pages hold 100 matches, the oldest first, so the page of a match is estimated from the official schedule."""
     base,header,_,extra = PLATFORMS['rapid']
-    keys = accounts('rapid',env)
+    # The provider allowed the owner to use these accounts together for table tennis (29 December 2026).
+    keys,opener = accounts('rapid',env),Capped(opener,MATCHSTAT_REQUESTS)
     report = dict(requests_attempted=0,requests_by_key={},remaining_by_key={},refused_keys={})
     wanted = {}
     for uid in targets:
@@ -140,7 +159,7 @@ def matchstat_read(targets,cards,env,opener,pause):
         before = sum(c[1][:10]==day.isoformat() and c[1]<cards[uid][1] for c in cards.values())
         wanted[day,before//100+1] = wanted.get((day,before//100+1),0)+1
     rows = []
-    for n,(day,page) in enumerate(sorted(wanted,key=lambda k:(-wanted[k],k))[:MATCHSTAT_PAGES]):
+    for n,(day,page) in enumerate(sorted(wanted,key=lambda k:(-wanted[k],k))[:MATCHSTAT_REQUESTS]):
         if n:
             pause(1.5)
         url = base+'?'+urlencode(dict(page=page,limit=100,fromDate=day,toDate=day,tournamentId=LEAGUES['elite'][1],status='finished'))
@@ -157,8 +176,19 @@ def save(elite,data):
     (elite/FILE).write_text(json.dumps(data,sort_keys=True,ensure_ascii=False),encoding='utf8')
 
 
+def receipt(a,card):
+    """Whether a stored result belongs to exactly this official match: same start and same ordered players."""
+    try:
+        return (a['start'],a['ids'])==(card[1],card[8:10]) and valid(*a['score']) and parse_time(a['start'])<parse_time(a['agreed'])
+    except (KeyError,TypeError,ValueError,AttributeError):
+        return False
+
+
 def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
-    """Adds agreed results and returns (all agreed results, whether both feeds answered). Never raises for a feed."""
+    """Adds agreed results and returns (results valid for the current cards, whether both feeds answered).
+
+    Never raises for a feed. A stored result of a match that has changed since is kept, but the website decides.
+    """
     data = load(elite)
     open_ = [u for u in targets if u not in data]
     healthy = True
@@ -180,15 +210,19 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
                     data[uid] = dict(start=c[1],ids=c[8:10],score=got[1][uid],agreed=now.isoformat(),
                                      sources=['matchstat'],confirmed_by='tabletennisdata')
     save(elite,data)
-    return data,healthy
+    return {u:a for u,a in data.items() if u in cards and receipt(a,cards[u])},healthy
 
 
 def overlay(cards,agreed,now):
-    """Official cards with agreed results filled in for the board. A settled pick keeps its first result."""
+    """Official cards with agreed results filled in for the board. A settled pick keeps its first result.
+
+    This does not depend on the switch: turning the feeds off stops new requests, it never takes back a
+    result that was already published.
+    """
     out = dict(cards)
     for uid,a in agreed.items():
         c = cards.get(uid)
-        if not c or c[1]!=a['start'] or c[8:10]!=a['ids'] or not parse_time(a['start'])<parse_time(a['agreed'])<=now:
+        if not c or not receipt(a,c) or parse_time(a['agreed'])>now:
             continue
         if c[7]!='final' or c[4:6]!=a['score']:
             out[uid] = [*c[:4],*a['score'],c[6],'final',c[8],c[9],a['agreed'],*c[11:]]
@@ -198,8 +232,8 @@ def overlay(cards,agreed,now):
 def conflicts(elite,cards,now):
     """Agreed results that the official website contradicts, each reported once."""
     data = load(elite)
-    new = [u for u,a in data.items() if 'conflict' not in a and u in cards and cards[u][7]=='final'
-           and cards[u][8:10]==a['ids'] and cards[u][4:6]!=a['score']]
+    new = [u for u,a in data.items() if u in cards and receipt(a,cards[u]) and 'conflict' not in a
+           and cards[u][7]=='final' and cards[u][4:6]!=a['score']]
     for u in new:
         data[u]['conflict'] = dict(official=cards[u][4:6],seen=now.isoformat())
     if new:
