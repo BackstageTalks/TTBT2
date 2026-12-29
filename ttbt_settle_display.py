@@ -121,10 +121,10 @@ def refresh(root):
     # This never freezes new picks or changes any issued forecast ledger.
     use_api=api.enabled(os.environ)
     if use_api:
-        # Two agreeing feeds settle the board; the website gets the rest an hour after the start,
-        # or at once when a feed does not answer.
+        # The feed settles the board; the website gets the rest an hour after the start,
+        # or at once when the feed does not answer.
         agreed,healthy=api.refresh(elite,targets,cards,checked,os.environ)
-        print('Agreed by both feeds',sum(u in agreed for u in targets),'feeds answered',healthy)
+        print('Settled by the feed',sum(u in agreed for u in targets),'answered',healthy)
         targets={u:t for u,t in targets.items() if u not in agreed}
         issued_targets&=set(targets)
         if healthy:
@@ -133,19 +133,19 @@ def refresh(root):
     try:
         updated=collect(elite,targets) if targets else cards
     except OSError as exc:
-        # The website refused or did not answer. With the feeds on, that waits for the next run.
+        # The website refused or did not answer. With the feed on, that waits for the next run.
         if not use_api:
             raise
         blocked,updated=exc,cards
     now=timestamp()
     render(root,root/'TTBT.html',now,only_if_changed=True)
-    # Also with the feeds off: a kept result still decides the board and the check costs no request.
+    # Also with the feed off: a kept result still decides the board and the check costs no request.
     if api.conflicts(elite,updated,now):
-        print('The website contradicts an agreed result')
+        print('The website contradicts a stored result')
         (root.parent/'tt-overdue').touch()
     late=blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets)
     if late:
-        # The marker fails the run after the save step, so results agreed in this run are not lost.
+        # The marker fails the run after the save step, so results found in this run are not lost.
         (root.parent/'tt-overdue').touch()
     overdue=[i for i in issued_targets if updated[i][7]!='final' and now-parse_time(updated[i][1])>timedelta(hours=6)]
     print('Overdue',len(overdue))

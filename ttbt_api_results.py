@@ -1,36 +1,34 @@
-"""Results of open TT picks agreed by two independent feeds; the official website decides everything else.
+"""Results of open TT picks from tabletennisdata.dev; the official website decides everything else.
 
-A result counts only when Matchstat and tabletennisdata.dev give the same final set score of the same
-official match. It is kept in api-results.json and used only for the board and its KPI: the official
-cards, their set points and the model history are never written here. The shown score is Matchstat's;
-tabletennisdata.dev only confirms it and is not displayed, as its owner allowed on 29 December 2026.
+A result is kept in api-results.json and used only for the board and its KPI: the official cards, their
+set points and the model history are never written here. The daily read of the website brings the same
+match later, and a different result is reported once. The provider allowed the owner on 29 December 2026
+to store the results and to show the set scores of settled predictions without attribution.
 """
 import json
 import os
 import re
 import time
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import timedelta
 from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from sportsapi365_probe import NoRedirect, PLATFORMS, accounts, fetch
-from ttbt import UTC, parse_time
-from ttbt_sportsapi365 import LEAGUES, final_score
+from sportsapi365_probe import NoRedirect
+from ttbt import parse_time
 
 FILE = 'api-results.json'
 TTD = 'https://api.tt-lossbeater.com/v1/matches'
 NEAR = timedelta(minutes=20)       # a feed may move a start a little; a wider gap is not the same match
-WEB_AFTER = timedelta(minutes=60)  # from the start: by then both feeds normally have the result
-MATCHSTAT_REQUESTS = 3             # of one run, refused ones included
+WEB_AFTER = timedelta(minutes=60)  # from the start: by then the feed normally has the result
 TTD_DAYS = 2
 MAX_BYTES = 5_000_000
 AGENT = 'BlinQ-TTBT/1.0'
 
 
 def enabled(env):
-    return env.get('TTBT_API_RESULTS') == 'on' and bool(env.get('TTD','').strip()) and bool(accounts('rapid',env))
+    return env.get('TTBT_API_RESULTS') == 'on' and bool(env.get('TTD','').strip())
 
 
 def words(name):
@@ -123,50 +121,6 @@ def ttd_read(targets,cards,env,opener,pause):
     return rows
 
 
-def matchstat_rows(payload):
-    name,ident = LEAGUES['elite']
-    rows = []
-    for m in payload['items']:
-        if m.get('competitionName')!=name or m.get('tournamentId')!=ident or m.get('status')!='finished':
-            continue
-        score = final_score(m)
-        if score:
-            rows.append((datetime.fromtimestamp(m['startTimestamp'],UTC),m['homeTeam']['name'],m['awayTeam']['name'],*score))
-    return rows
-
-
-class Capped:
-    """Counts every attempt, also a refused one that moves on to the next approved account."""
-    def __init__(self,opener,limit):
-        self.opener,self.left = opener,limit
-
-    def open(self,*args,**kwargs):
-        if not self.left:
-            raise ValueError('own request cap')
-        self.left -= 1
-        return self.opener.open(*args,**kwargs)
-
-
-def matchstat_read(targets,cards,env,opener,pause):
-    """Pages hold 100 matches, the oldest first, so the page of a match is estimated from the official schedule."""
-    base,header,_,extra = PLATFORMS['rapid']
-    # The provider allowed the owner to use these accounts together for table tennis (29 December 2026).
-    keys,opener = accounts('rapid',env),Capped(opener,MATCHSTAT_REQUESTS)
-    report = dict(requests_attempted=0,requests_by_key={},remaining_by_key={},refused_keys={})
-    wanted = {}
-    for uid in targets:
-        day = parse_time(cards[uid][1]).date()
-        before = sum(c[1][:10]==day.isoformat() and c[1]<cards[uid][1] for c in cards.values())
-        wanted[day,before//100+1] = wanted.get((day,before//100+1),0)+1
-    rows = []
-    for n,(day,page) in enumerate(sorted(wanted,key=lambda k:(-wanted[k],k))[:MATCHSTAT_REQUESTS]):
-        if n:
-            pause(1.5)
-        url = base+'?'+urlencode(dict(page=page,limit=100,fromDate=day,toDate=day,tournamentId=LEAGUES['elite'][1],status='finished'))
-        rows += matchstat_rows(json.loads(fetch(opener,url,keys,header,dict(extra,**{'User-Agent':AGENT}),report)))
-    return rows
-
-
 def load(elite):
     path = elite/FILE
     return json.loads(path.read_bytes()) if path.exists() else {}
@@ -185,38 +139,29 @@ def receipt(a,card,now):
 
 
 def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
-    """Adds agreed results and returns (results valid for the current cards, whether both feeds answered).
+    """Adds new results and returns (results valid for the current cards, whether the feed answered).
 
-    Never raises for a feed. A stored result of a match that has changed since is kept, but the website decides.
+    Never raises for the feed. A stored result of a match that has changed since is kept, but the website decides.
     """
     data = load(elite)
     open_ = [u for u in targets if u not in data]
     healthy = True
     if open_:
-        opener = opener or build_opener(NoRedirect())
-        got = []
-        for read in (ttd_read,matchstat_read):
-            try:
-                # The second feed is asked only about matches the first one has finished.
-                ask = [u for u in open_ if not got or u in got[0]]
-                got.append(scores(read(ask,cards,env,opener,pause),ask,cards) if ask else {})
-            except (HTTPException,OSError,OverflowError,ValueError,KeyError,TypeError,AttributeError,IndexError):
-                healthy = False
-                break
-        if healthy:
-            for uid in open_:
-                if got[0].get(uid) and got[0][uid]==got[1].get(uid):
-                    c = cards[uid]
-                    data[uid] = dict(start=c[1],ids=c[8:10],score=got[1][uid],agreed=now.isoformat(),
-                                     sources=['matchstat'],confirmed_by='tabletennisdata')
+        try:
+            found = scores(ttd_read(open_,cards,env,opener or build_opener(NoRedirect()),pause),open_,cards)
+        except (HTTPException,OSError,OverflowError,ValueError,KeyError,TypeError,AttributeError,IndexError):
+            healthy,found = False,{}
+        for uid,score in found.items():
+            c = cards[uid]
+            data[uid] = dict(start=c[1],ids=c[8:10],score=score,agreed=now.isoformat(),sources=['tabletennisdata'])
     save(elite,data)
     return {u:a for u,a in data.items() if u in cards and receipt(a,cards[u],now)},healthy
 
 
 def overlay(cards,agreed,now):
-    """Official cards with agreed results filled in for the board. A settled pick keeps its first result.
+    """Official cards with stored results filled in for the board. A settled pick keeps its first result.
 
-    This does not depend on the switch: turning the feeds off stops new requests, it never takes back a
+    This does not depend on the switch: turning the feed off stops new requests, it never takes back a
     result that was already published.
     """
     out = dict(cards)
@@ -230,7 +175,7 @@ def overlay(cards,agreed,now):
 
 
 def conflicts(elite,cards,now):
-    """Agreed results that the official website contradicts, each reported once."""
+    """Stored results that the official website contradicts, each reported once."""
     data = load(elite)
     new = [u for u,a in data.items() if u in cards and receipt(a,cards[u],now) and 'conflict' not in a
            and cards[u][7]=='final' and cards[u][4:6]!=a['score']]
