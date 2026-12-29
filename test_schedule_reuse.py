@@ -7,7 +7,7 @@ from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError,URLError
 import ttbt_elite_live as live
 import ttbt_settle_display as display
 from ttbt_issue_guard import issue,prepare
@@ -32,8 +32,10 @@ class Reuse(unittest.TestCase):
         (self.elite/'official.json').write_text(json.dumps(cards))
         return cards,{uid:(uid.split(':')[1],NOW.date()) for uid in cards}
 
-    def run_ready(self,ages,effect=None,omit=()):
+    def run_ready(self,ages,effect=None,omit=(),same_page_other_day=False):
         cards,targets = self.rows(ages)
+        if same_page_other_day:
+            targets['official-elite:1:2']=('1',NOW.date()+timedelta(days=1))
         asked = []
         def collect(_,old):
             asked.append(sorted({t for t,_ in old.values()}))
@@ -59,10 +61,49 @@ class Reuse(unittest.TestCase):
         self.assertEqual(self.run_ready({'1:1':90},omit=('1:1',))[1:3],([],[]))
 
     def test_refusal_judges_every_row_alone(self):
-        for effect in (HTTPError('https://x',403,'',{},None),TimeoutError()):
+        for effect in (HTTPError('https://x',429,'',{},None),TimeoutError()):
+            effect.official_schedule_refused=True
             asked,kept,confirmed,refused = self.run_ready({'1:1':10,'2:1':120,'2:2':121,'3:1':200},effect)
             self.assertEqual((asked,kept,confirmed),([['2','3']],['1:1','2:1'],[]))
             self.assertIs(refused,effect)
+
+    def test_equal_timestamp_omission_and_group_by_actual_page(self):
+        for age in (0,10):
+            # One page contains two target dates; omission on either date is
+            # authoritative. At age 0 the old timestamp equals refresh start.
+            self.assertEqual(self.run_ready({'1:1':90,'1:2':age},omit=('1:2',),same_page_other_day=True),
+                             ([['1']],['1:1'],['1:1'],None))
+
+    def test_permanent_or_local_failure_never_reuses_cache(self):
+        for error in [*(HTTPError('https://x',code,'',{},None) for code in (401,403,404,410)),
+                      PermissionError(),OSError(),TimeoutError(),URLError('not proven transient')]:
+            with self.subTest(error=type(error).__name__),self.assertRaises(type(error)):
+                self.run_ready({'1:1':90,'2:1':10},error)
+
+    def test_real_network_boundary_marks_refusal_but_not_local_io(self):
+        dest=self.elite/'page.html'
+        http=HTTPError('https://x',429,'',{},None)
+        with patch.object(display,'urlopen',side_effect=http) as request,patch.object(display.time,'sleep'):
+            with self.assertRaises(HTTPError):
+                display.fetch('https://x',dest)
+        self.assertTrue(http.official_schedule_refused)
+        self.assertEqual(request.call_count,1)
+        timeout=TimeoutError()
+        with patch.object(display,'urlopen',side_effect=timeout) as request,patch.object(display.time,'sleep'):
+            with self.assertRaises(TimeoutError):
+                display.fetch('https://x',dest)
+        self.assertTrue(timeout.official_schedule_refused)
+        self.assertEqual(request.call_count,2)
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self,*args): return b'page'
+        local=TimeoutError()
+        with patch.object(display,'urlopen',return_value=Response()),patch.object(display.time,'sleep'), \
+             patch.object(Path,'write_bytes',side_effect=local):
+            with self.assertRaises(TimeoutError):
+                display.fetch('https://x',dest)
+        self.assertFalse(getattr(local,'official_schedule_refused',False))
 
     def test_refusal_without_a_current_row_stops(self):
         with self.assertRaises(HTTPError):

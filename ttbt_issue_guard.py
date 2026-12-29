@@ -21,6 +21,8 @@ def prepare(root,temp,now,refresh_started,scope=None,locks=None):
     `locks` names the fixtures confirmed by this run when others rest on an earlier, still current row.
     Those may get a price, whose bookmaker confirms players and kickoff, but no new LOCKS pick.
     """
+    if (scope is None)!=(locks is None) or scope is not None and not set(locks)<=set(scope):
+        raise ValueError('incomplete issuance scope')
     if refresh_started>now:
         raise ValueError('official refresh is in the future')
     forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')

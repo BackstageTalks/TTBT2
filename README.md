@@ -95,8 +95,9 @@ no fallback to another key: a missing, refused or used up key leaves that bookma
 `PULSE_PRO` stays with tennis and handball. Only the manual, separately approved Pulse research workflows still name it.
 Requests of December before the split are counted against every key. To go back, revert the change.
 
-An hourly read asks the official website only for tournaments with a row older than 75 minutes. A requested match
-that the answered page no longer shows is left out. When the website refuses or is down, rows up to two hours old
-still allow a price read and the run shows a warning. New LOCKS need a row confirmed by the same run, because no
-bookmaker checks them. The two hour limit of every price and issue check is unchanged. A missing tournament or a
-page that contradicts a stored result stops the run.
+An hourly read asks the official website only for tournament pages with a row older than 75 minutes. A match the
+answered page no longer shows is left out: no price, no pick. Only a temporary refusal or outage (408, 429, 5xx,
+network) lets rows up to two hours old stand in, and the run shows a warning. Any other error, a missing tournament
+or a page that contradicts a stored result stops the run. New TOP picks need a new price from this run, where the
+bookmaker confirms both players and the exact kickoff. New LOCKS need a row confirmed by the same run, because no
+bookmaker checks them. The two hour limit of every price and issue check is unchanged.

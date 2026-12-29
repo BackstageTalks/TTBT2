@@ -124,7 +124,7 @@ def read(diagnostic):
     diagnostic.begin_board(book)
     if book in ('tipsport','fortuna'):
         collector = ttbt_tipsport if book=='tipsport' else ttbt_fortuna
-        if not collector.collect(elite,Path('capture'),os.environ):
+        if not collector.collect(elite,Path('capture'),os.environ,scope=fresh):
             diagnostic.reason = 'BOARD_UNAVAILABLE'
             raise ValueError('board unavailable')
         raise SystemExit(0)
@@ -135,7 +135,7 @@ def read(diagnostic):
         diagnostic.reason = board_reason(manifest)
         raise ValueError('board unavailable')
     diagnostic.stage = 'QUOTE_PROJECTION'
-    quotes(elite,timestamp(),receipt=load(path))
+    quotes(elite,timestamp(),receipt=load(path),scope=fresh)
 
 
 def main():

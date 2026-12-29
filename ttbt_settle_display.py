@@ -1,11 +1,14 @@
 """Refresh only tournaments with open TT display picks. No odds API."""
 from datetime import timedelta
+import errno
+from http.client import IncompleteRead
 import os
+import socket
 from pathlib import Path
 import re
 import tempfile
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError,URLError
 from urllib.request import urlopen
 from ttbt import parse_time
 import ttbt_api_results as api
@@ -50,19 +53,43 @@ def independent_pending(elite,cards,now):
     return targets
 
 
+def temporary_refusal(exc):
+    """Only proven transient HTTP or transport failures allow schedule reuse."""
+    if isinstance(exc,HTTPError):
+        return exc.code in (408,429,500,502,503,504)
+    if isinstance(exc,URLError):
+        # A string reason or local/TLS/permission failure is not proof of outage.
+        return isinstance(exc.reason,BaseException) and temporary_refusal(exc.reason)
+    if isinstance(exc,(TimeoutError,ConnectionError,IncompleteRead)):
+        return True
+    if isinstance(exc,socket.gaierror):
+        return exc.errno==socket.EAI_AGAIN
+    return isinstance(exc,OSError) and exc.errno in (
+        errno.ETIMEDOUT,errno.ECONNRESET,errno.ECONNREFUSED,errno.ECONNABORTED,
+        errno.ENETUNREACH,errno.EHOSTUNREACH,errno.EPIPE)
+
+
 def fetch(url,dest):
     for attempt in range(2):
         time.sleep(2+attempt*5)
         try:
             with urlopen(url,timeout=12) as res:
                 raw=res.read(2000001)
-            if len(raw)>2000000:
-                raise ValueError('oversized response')
-            dest.write_bytes(raw)
-            return raw.decode('utf-8-sig')
-        except OSError as exc:
-            if attempt or isinstance(exc,HTTPError) and exc.code in (403,429):
+        except (OSError,IncompleteRead) as exc:
+            # Permanent response, unexpected local failure, or final retry.
+            transient = temporary_refusal(exc)
+            if attempt or not transient or isinstance(exc,HTTPError) and exc.code==429:
+                # The origin matters: even a TimeoutError or errno from a
+                # later local write is not a proven website refusal.
+                if transient:
+                    exc.official_schedule_refused = True
                 raise
+            continue
+        if len(raw)>2000000:
+            raise ValueError('oversized response')
+        # Local writes are outside the network exception boundary.
+        dest.write_bytes(raw)
+        return raw.decode('utf-8-sig')
 
 
 def upcoming(forecasts,cards,now,horizon=timedelta(hours=6),winners=()):
@@ -99,16 +126,23 @@ def ready(elite,targets,clock=timestamp):
     path,began=elite/'official.json',clock()
     seen=lambda uid,cards:parse_time(cards[uid][10])
     cards=load(path)
-    ask={t for uid,t in targets.items() if not timedelta(0)<=began-seen(uid,cards)<=REUSE}
-    asked,refused={uid:t for uid,t in targets.items() if t in ask},None
+    before={uid:seen(uid,cards) for uid in targets}
+    # The event page is keyed by tournament ID, not by the date used to find it.
+    ask={t[0] for uid,t in targets.items() if not timedelta(0)<=began-before[uid]<=REUSE}
+    asked,refused={uid:t for uid,t in targets.items() if t[0] in ask},None
     if asked:
         try:
             collect(elite,asked)
-        except OSError as exc:
+        except (OSError,IncompleteRead) as exc:
+            if not (getattr(exc,'official_schedule_refused',False) and temporary_refusal(exc)):
+                raise
             refused=exc
         cards=load(path)
     now=clock()
-    confirmed={uid for uid in asked if not refused and uid in cards and began<=seen(uid,cards)<=now}
+    # Ingest retains absent rows. Equal old and refresh-start timestamps do
+    # not demonstrate re-observation; fail closed if the row did not advance.
+    confirmed={uid for uid in asked if not refused and uid in cards
+               and began<=seen(uid,cards)<=now and before[uid]<seen(uid,cards)}
     kept={uid:t for uid,t in targets.items() if uid in confirmed or (uid not in asked or refused)
           and uid in cards and now-CURRENT<=seen(uid,cards)<=now}
     if refused and not kept:

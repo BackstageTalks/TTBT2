@@ -15,7 +15,7 @@ from ttbt_issue_guard import MARKER
 from ttbt_rich import NAME, fresh_frozen_forecasts, quotes
 
 
-def collect(elite,temp,env,opener=None):
+def collect(elite,temp,env,opener=None,scope=None):
     manifest,path,_ = board(temp,env,'fortuna',opener)
     print('Fortuna',manifest['status'],[a.get('http_status') for a in manifest['attempts']])
     if manifest['status']!='complete':
@@ -36,8 +36,9 @@ def collect(elite,temp,env,opener=None):
     counts = Counter(ref['official_event'] for ref in links.values())
     ambiguous = {uid for uid,count in counts.items() if count>1}
     accepted = [f for f in fixtures if f[6] and f[7] and f[0] in links
-                and links[f[0]]['official_event'] not in ambiguous]
-    quotes(elite,timestamp(),fixtures=accepted)
+                and links[f[0]]['official_event'] not in ambiguous
+                and (scope is None or links[f[0]]['official_event'] in scope)]
+    quotes(elite,timestamp(),fixtures=accepted,scope=scope)
     if ambiguous:
         print('::warning::Fortuna ambiguous official matches excluded',len(ambiguous))
         (temp/'fortuna-ambiguous-link').touch()
@@ -48,7 +49,8 @@ def collect(elite,temp,env,opener=None):
         return True
     # other_issued=5 uses up the old five-a-day ledger: picks come only from ttbt_top5.py.
     try:
-        publish(elite,[path],now,(),'elite',5,board_only=True)
+        # The private totals archive must not take a match the official page no longer has.
+        publish(elite,[path],now,(),'elite',5,board_only=True,scope=scope)
     except (OSError,ValueError,TypeError,KeyError) as error:
         # The legacy private totals archive is independent of valid winner prices.
         # Report it as degraded without blocking the current-run issuance proof.
