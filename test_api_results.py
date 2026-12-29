@@ -81,6 +81,7 @@ class Agreement(unittest.TestCase):
                 self.assertEqual(self.run_feeds(elite,broken,won,c),({},False))
             data,_ = self.run_feeds(elite,won,won,c)
             self.assertEqual(data[c[0]]['score'],[3,1])
+            self.assertEqual((data[c[0]]['sources'],data[c[0]]['confirmed_by']),(['matchstat'],'tabletennisdata'))
             again,_ = self.run_feeds(elite,lost,lost,c)
             self.assertEqual(again,data)
 

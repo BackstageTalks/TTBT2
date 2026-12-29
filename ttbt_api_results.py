@@ -2,7 +2,8 @@
 
 A result counts only when Matchstat and tabletennisdata.dev give the same final set score of the same
 official match. It is kept in api-results.json and used only for the board and its KPI: the official
-cards, their set points and the model history are never written here.
+cards, their set points and the model history are never written here. The shown score is Matchstat's;
+tabletennisdata.dev only confirms it and is not displayed, as its owner allowed on 29 December 2026.
 """
 import json
 import os
@@ -176,7 +177,8 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
             for uid in open_:
                 if got[0].get(uid) and got[0][uid]==got[1].get(uid):
                     c = cards[uid]
-                    data[uid] = dict(start=c[1],ids=c[8:10],score=got[0][uid],agreed=now.isoformat(),sources=['tabletennisdata','matchstat'])
+                    data[uid] = dict(start=c[1],ids=c[8:10],score=got[1][uid],agreed=now.isoformat(),
+                                     sources=['matchstat'],confirmed_by='tabletennisdata')
     save(elite,data)
     return data,healthy
 
