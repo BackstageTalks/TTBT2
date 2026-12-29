@@ -137,6 +137,8 @@ def page(data,rules,links):
     for key,label in policy_rows:
         v = rules.get(key) or {}
         out.append(f"| {label} | {v.get('n',0)} | {number(v.get('hit'),1,True)} | {number(v.get('roi'),1,True,True)} |")
+    if RESTORED['name'] in rules and V5_SHADOW['name'] not in rules:
+        out.append('| súkromné porovnanie V5 je nedostupné | – | – | – |')
     for policy,policy_label in ((RULE,''),(PUBLIC_WIDE,'50 % trh, '),(FINAL,'V5, '),(RESTORED,'V3 obnovené, ')):
         if policy is not RULE and policy['name'] not in links:
             continue

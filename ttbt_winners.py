@@ -17,7 +17,7 @@ from ttbt_ledger import load,parse_time,timestamp
 from ttbt_pulse_daily import TZ
 from ttbt_links import unlinked
 from ttbt_rich import NAME,save
-from ttbt_top5 import betting_day,outcome
+from ttbt_top5 import FINAL_LOW,RESTORED,RESTORE_SWITCH,betting_day,outcome,valid_probability
 
 MINIMUM = .72    # model probability
 DAILY = 10       # surest predictions a day, picks below the TOP odds come on top
@@ -31,6 +31,19 @@ def today_count(prior,today):
     return sum(betting_day(parse_time(p['frozen']))==today for p in prior.values())
 
 
+def below_top_floor(p):
+    """Only the selected side's first quote can earn the lower-floor exception."""
+    try:
+        side = p['side']
+        odds = p['quote']['odds']
+        if type(side) is not int or side not in (0,1) or not isinstance(odds,list) or len(odds)!=2:
+            return False
+        price = odds[side]
+        return type(price) in (int,float) and FINAL_LOW['odds']<=price<RESTORED['odds']
+    except (KeyError,TypeError):
+        return False
+
+
 def add_low(prior,low,top,cards,now):
     """Upcoming picks of the 1.40 rule that TOP did not take. They carry the model that chose them, before the final switch V3."""
     today = betting_day(now)
@@ -38,6 +51,9 @@ def add_low(prior,low,top,cards,now):
         r,start = cards.get(i),parse_time(p['start'])
         if (i in prior or i in top or not r or r[7]!='scheduled' or r[1]!=p['start'] or r[8:10]!=p['ids']
                 or start<=now+timedelta(minutes=5) or betting_day(start)!=today):
+            continue
+        # V3 TOP can reject an otherwise eligible V5 pick even at 1.50 or higher.
+        if now>=RESTORE_SWITCH and not below_top_floor(p):
             continue
         prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model=p.get('model','elite-v3-01'),low=True,
                         rank=today_count(prior,today)+1,frozen=now.isoformat(),books=[])
@@ -64,7 +80,7 @@ def freeze(prior,forecasts,cards,now,rate,apart=lambda rows:set(),top=()):
                 and r[8:10]==p['ids'] and start>now+timedelta(minutes=5) and betting_day(start)==today and start<=latest):
             ready[i] = p
     chance = rate(ready) if ready else {}
-    sure = {i:max(q,1-q) for i,q in chance.items() if max(q,1-q)>=MINIMUM}
+    sure = {i:max(q,1-q) for i,q in chance.items() if i in ready and valid_probability(q) and max(q,1-q)>=MINIMUM}
     skipped = apart({i:ready[i] for i in sure}) if sure else set()
     ranked = sorted((i for i in sure if i not in skipped),key=lambda i:(-sure[i],i))
     seen = Counter(x for p in prior.values() if betting_day(parse_time(p['frozen']))==today for x in p['ids'])
