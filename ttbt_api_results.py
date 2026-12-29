@@ -10,7 +10,7 @@ import re
 import time
 import unicodedata
 from datetime import datetime, timedelta
-from urllib.error import HTTPError
+from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
@@ -169,7 +169,7 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
                 # The second feed is asked only about matches the first one has finished.
                 ask = [u for u in open_ if not got or u in got[0]]
                 got.append(scores(read(ask,cards,env,opener,pause),ask,cards) if ask else {})
-            except (HTTPError,OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):
+            except (HTTPException,OSError,OverflowError,ValueError,KeyError,TypeError,AttributeError,IndexError):
                 healthy = False
                 break
         if healthy:

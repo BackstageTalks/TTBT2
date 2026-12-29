@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -76,6 +77,8 @@ class Agreement(unittest.TestCase):
             self.assertEqual(self.run_feeds(elite,won,[],c),({},True))
             refused = HTTPError('https://x.test',429,'no',{},None)
             self.assertEqual(self.run_feeds(elite,won,refused,c),({},False))
+            for broken in (IncompleteRead(b''),OverflowError(),KeyError('x'),TimeoutError()):
+                self.assertEqual(self.run_feeds(elite,broken,won,c),({},False))
             data,_ = self.run_feeds(elite,won,won,c)
             self.assertEqual(data[c[0]]['score'],[3,1])
             again,_ = self.run_feeds(elite,lost,lost,c)
