@@ -2,6 +2,7 @@
 import datetime as dt
 import copy
 import hashlib
+from http.client import HTTPMessage
 import json
 import os
 from pathlib import Path
@@ -85,6 +86,21 @@ class CollectorTests(unittest.TestCase):
             lambda c:c["homeScore"].update(period3=12),
         ):
             c=card(); change(c); self.assertIsNone(m.normalize(c,"elite",DAY,NOW)[0])
+    def test_redundant_tally_and_winner_must_agree(self):
+        for change in (
+            lambda c:c.update(score={"home":0,"away":3}),
+            lambda c:c.update(score={"home":3,"away":False}),
+            lambda c:c.update(score="3:0"),
+            lambda c:c["homeScore"].update(display=2),
+            lambda c:c["awayScore"].update(normaltime="0"),
+            lambda c:c.update(format={"periodsScored":4}),
+            lambda c:c.update(winnerCode=True),
+            lambda c:c.update(matchWinner="away"),
+        ):
+            c=card();change(c);self.assertIsNone(m.normalize(c,"elite",DAY,NOW)[0])
+        c=card();c.update(score={"home":3,"away":0},format={"periodsScored":3})
+        c["homeScore"].update(display=3,normaltime=None);c["awayScore"].update(display=None,normaltime=0)
+        self.assertIsNotNone(m.normalize(c,"elite",DAY,NOW)[0])
     def test_same_time_utc_and_fullname_fallback_not_invented(self):
         c=card(); del c["homeTeam"]["fullName"]
         row,_=m.normalize(c,"elite",DAY,NOW)
@@ -132,7 +148,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(r["attempted"],1)
         self.assertEqual(len(self.writer.paths),4)
         r,why=self.run_collect(lambda *a:self.fail("repeat request"))
-        self.assertEqual(r["completed_days"],1)
+        self.assertEqual(r["pagination_completed_days"],1)
     def test_unresolved_reservation_blocks_all_keys_and_other_windows(self):
         def denied(*a):raise m.Stop("http_429")
         with self.assertRaisesRegex(m.Stop,"http_429"):self.run_collect(denied)
@@ -193,6 +209,17 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(m.Stop,"unknown_quota_header"):self.run_collect(missing)
         self.assertEqual(len(self.writer.paths),2)
         with self.assertRaisesRegex(m.Stop,"unknown_quota_header"):self.run_collect(lambda *a:self.fail("rotated"))
+    def test_duplicate_http_quota_header_values_fail_closed(self):
+        for values in (["49","0"],["49","49"],["49, 0"]):
+            h=HTTPMessage();h.add_header("X-RateLimit-Requests-Limit","50")
+            for v in values:h.add_header("X-RateLimit-Requests-Remaining",v)
+            self.assertIsNone(m.quota_headers(h))
+        h=HTTPMessage();h.add_header("X-RateLimit-Requests-Limit","50")
+        h.add_header("X-RateLimit-Requests-Limit","20");h.add_header("X-RateLimit-Requests-Remaining","19")
+        self.assertIsNone(m.quota_headers(h))
+        h=HTTPMessage();h.add_header("X-RateLimit-Requests-Limit","50")
+        h.add_header("X-RateLimit-Requests-Remaining","49")
+        self.assertEqual(m.quota_headers(h),49)
     def test_header_zero_can_move_to_another_key_only_after_success(self):
         keys=m.key_accounts({"RAPIDAPI_KEY":"key-one","RAPIDAPI_KEY_B":"key-two"},{})
         calls=[]
@@ -264,6 +291,32 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(m.Stop,"private_state_advanced"):
             w.write(m.page_path("elite",DAY,1),{"fixture":True})
         self.assertFalse((checkout/m.page_path("elite",DAY,1)).exists())
+
+    def test_terminal_first_page_duplicate_is_not_completed(self):
+        c=card()
+        def f(*a):return payload(events=[c,c]),"a"*64,49
+        with self.assertRaisesRegex(m.Stop,"pagination_overlap"):self.run_collect(f)
+        result=m.file_obj(self.root,m.page_path("elite",DAY,1))
+        self.assertEqual(result["pagination_issue"],"pagination_overlap")
+        self.assertEqual(result["counts"]["unique_source_rows"],1)
+        self.assertEqual(result["counts"]["duplicate_native_id"],1)
+        with self.assertRaisesRegex(m.Stop,"pagination_integrity_unproven"):
+            self.run_collect(lambda *a:self.fail("duplicate terminal accepted"))
+        with self.assertRaisesRegex(m.Stop,"same_day_pagination_integrity_unproven"):
+            self.run_collect(lambda *a:self.fail("rotated past pagination ambiguity"),start=DAY+dt.timedelta(days=1),end=DAY+dt.timedelta(days=1))
+    def test_terminal_first_page_previously_quarantined_is_not_completed(self):
+        a=card();b=copy.deepcopy(a);b["awayScore"]["period1"]=8
+        with self.assertRaisesRegex(m.Stop,"pagination_overlap"):
+            self.run_collect(lambda *z:(payload(events=[a,b]),"a"*64,49))
+        other=DAY+dt.timedelta(days=1)
+        nextday=lambda:NOW+dt.timedelta(days=1)
+        with self.assertRaisesRegex(m.Stop,"pagination_overlap"):
+            self.run_collect(lambda *z:(payload(events=[card(day=other)]),"a"*64,49),
+                             start=other,end=other,clk=nextday)
+        result=m.file_obj(self.root,m.page_path("elite",other,1))
+        self.assertEqual(result["counts"]["previously_quarantined"],1)
+        self.assertEqual(result["counts"]["unique_source_rows"],0)
+        self.assertEqual(result["pagination_issue"],"pagination_overlap")
     def test_reloaded_terminal_page_arithmetic_rejected(self):
         self.run_collect(lambda *a:(payload(),"a"*64,49))
         p=self.root/m.page_path("elite",DAY,1)

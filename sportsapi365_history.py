@@ -76,8 +76,12 @@ def url(league, day, page):
 
 def quota_headers(headers):
     """Unknown/malformed/changed quota headers never grant another request."""
-    limit = headers.get("x-ratelimit-requests-limit")
-    remaining = headers.get("x-ratelimit-requests-remaining")
+    def single(name):
+        values=(headers.get_all(name,[]) if hasattr(headers,"get_all")
+                else [v for k,v in headers.items() if isinstance(k,str) and k.lower()==name])
+        return values[0] if len(values)==1 else None
+    limit = single("x-ratelimit-requests-limit")
+    remaining = single("x-ratelimit-requests-remaining")
     if (not isinstance(limit,str) or not re.fullmatch(r"[0-9]{1,2}",limit)
             or not 1<=int(limit)<=CAP or not isinstance(remaining, str)
             or not re.fullmatch(r"[0-9]{1,2}", remaining)):
@@ -159,7 +163,26 @@ def normalize(event, league, day, observed):
     totals = [hs.get("current"), aw.get("current")]
     if any(type(x) is not int for x in totals) or sorted(totals) not in ([0,3],[1,3],[2,3]):
         return None, "invalid_set_tally"
+    # Redundant documented tallies may be absent/null, but a contradictory or
+    # non-integer value cannot be reconciled by guessing which field is right.
+    for block, expected in zip((hs,aw),totals):
+        for field in ("display","normaltime"):
+            v=block.get(field)
+            if v is not None and (type(v) is not int or v!=expected):
+                return None, "inconsistent_redundant_tally"
+    score=event.get("score")
+    if score is not None:
+        if not isinstance(score,dict):
+            return None, "inconsistent_redundant_tally"
+        for field,expected in zip(("home","away"),totals):
+            v=score.get(field)
+            if v is not None and (type(v) is not int or v!=expected):
+                return None, "inconsistent_redundant_tally"
     n = sum(totals)
+    fmt=event.get("format")
+    if isinstance(fmt,dict) and fmt.get("periodsScored") is not None:
+        if type(fmt["periodsScored"]) is not int or fmt["periodsScored"]!=n:
+            return None, "inconsistent_redundant_tally"
     points, won = [], [0,0]
     # Check every advertised period, including impossible extra periods.
     allowed = {f"period{i}" for i in range(1,n+1)}
@@ -176,7 +199,7 @@ def normalize(event, league, day, observed):
         return None, "inconsistent_set_tally"
     winner = 1 if totals[0] == 3 else 2
     if ("winnerCode" in event and event["winnerCode"] is not None and
-            event["winnerCode"] != winner):
+            (type(event["winnerCode"]) is not int or event["winnerCode"] != winner)):
         return None, "inconsistent_winner"
     if "matchWinner" in event and event["matchWinner"] is not None and event["matchWinner"] != ("home" if winner==1 else "away"):
         return None, "inconsistent_winner"
@@ -229,6 +252,7 @@ def parse_page(obj, league, day, page, observed, indexed, quarantined):
         row, reason = normalize(event, league, day, observed)
         if reason:
             counts[reason] += 1
+            counts["rejected_source_cards"] += 1
             continue
         mid = row["match_id"]
         sig = signature(row)
@@ -249,6 +273,8 @@ def parse_page(obj, league, day, page, observed, indexed, quarantined):
     rows = [out[k] for k in sorted(out)]
     counts["unique_source_rows"] = len(rows)
     counts["set_point_values"] = sum(len(x["points"])*2 for x in rows)
+    counts["rows_with_both_full_names"] = sum(x["home_full_name"] and x["away_full_name"] for x in rows)
+    counts["rows_with_source_update"] = sum(x["source_updated_utc"] is not None for x in rows)
     # An entire wrong-league/malformed page is not evidence that the window is complete.
     if obj["events"] and all(counts[x]==0 for x in ("unique_source_rows","duplicate_native_id","conflicting_native_id","previously_quarantined")):
         raise Stop("no_valid_source_rows")
@@ -413,6 +439,8 @@ class Inventory:
                 raise Stop("unresolved_same_day_reservation")
             if result["remaining"] is None:
                 raise Stop("unknown_quota_header")
+            if result.get("pagination_issue"):
+                raise Stop("same_day_pagination_integrity_unproven")
             self.attempts.append((r,result))
         self.attempts.sort(key=lambda x:x[0]["ordinal"])
         if [r["ordinal"] for r,p in self.attempts]!=list(range(1,len(self.attempts)+1)):
@@ -451,7 +479,7 @@ def collect(root, writer, league, start, end, max_calls, accounts, fetcher=fetch
         while True:
             page=inv.next_page(league,day)
             if page is None:
-                total["completed_days"]+=1
+                total["pagination_completed_days"]+=1
                 break
             if sum(spent.values())>=max_calls:
                 return dict(total), "run_cap"
@@ -483,7 +511,7 @@ def collect(root, writer, league, start, end, max_calls, accounts, fetcher=fetch
             pagination_issue = "pagination_total_changed" if prior and prior["reported_total"]!=obj["total"] else None
             # A fixed single UTC day is the smallest supported interval; stop
             # rather than silently continue if re-pagination shows overlap.
-            if prior and (counts.get("duplicate_native_id",0) or counts.get("conflicting_native_id",0)):
+            if any(counts.get(k,0) for k in ("duplicate_native_id","conflicting_native_id","previously_quarantined")):
                 pagination_issue = "pagination_overlap"
             result={"schema":SCHEMA,"canonical_ready":False,"league":league,"day":day.isoformat(),
                     "page":page,"observed_utc":observed.isoformat(),"receipt_path":str(claim),

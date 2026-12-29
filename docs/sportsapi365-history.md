@@ -74,8 +74,8 @@ No fabricated BetRadar ID, no odds, no model changes. Deduplication compares
 native IDs plus time/participant/tournament/result signature across all
 archived pages. Consumers must exclude the union of `quarantined_ids` across
 all pages; a conflicting prior record is not a trusted canonical observation.
-Pagination verifies exact length and hasMore against total and totalPages (when supplied); a premature terminal page or inconsistent count cannot be marked complete. Pagination stops on a changed total or page overlap; the affected day is
-marked unproven, not silently counted complete. A wrong-league/malformed
+Pagination verifies exact length and hasMore against total and totalPages (when supplied); a premature terminal page or inconsistent count cannot be marked complete. Pagination stops on a changed total or any duplicate/conflicting/already quarantined native ID on **any** page, including a terminal first page; the affected day is
+marked unproven, not silently counted complete. Pagination completion is not full data coverage: invalid cards, full-name availability and source-update availability have separate counts. A wrong-league/malformed
 nonempty page cannot serve as empty-day evidence.
 
 The 450 aggregate is an accounting ceiling, **not demonstrated throughput**.
