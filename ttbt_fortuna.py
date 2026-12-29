@@ -23,6 +23,7 @@ def collect(elite,temp,env,opener=None):
     print(audit['counts'])
     if audit['inputs'] and audit['inputs'][0].get('has_more') is True:
         # One reserved board is still the cap; do not silently claim full coverage.
+        (temp/'fortuna-partial-board').touch()
         print('::warning::Fortuna board is paginated; only the first page was read')
     # Fail before appending quotes when the board has a conflicting identity.
     if audit['counts']['quarantined_conflicting_ids']:
@@ -36,6 +37,7 @@ def collect(elite,temp,env,opener=None):
     except (OSError,ValueError,TypeError,KeyError) as error:
         # The legacy private totals archive is independent of valid winner prices.
         # Report it as degraded without blocking the current-run issuance proof.
+        (temp/'fortuna-archive-degraded').touch()
         print('::warning::Fortuna private market archive unavailable',type(error).__name__)
     return True
 

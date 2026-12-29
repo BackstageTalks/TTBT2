@@ -119,8 +119,10 @@ jobs:
           test "$BOOK" != tipsport || python3 ttbt_tipsport.py || touch board-failed
           test "$BOOK" != fortuna || python3 ttbt_fortuna.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" --record capture/spent
-          python3 ttbt_offer_totals.py state
           python3 ttbt_issue_guard.py
+          test ! -f capture/fortuna-partial-board || echo "::warning::Fortuna board is paginated; only the first page was read" >&3
+          test ! -f capture/fortuna-archive-degraded || echo "::warning::Fortuna private market archive unavailable" >&3
+          python3 ttbt_offer_totals.py state || echo "::warning::Market archive unavailable" >&3
           timeout 60 python3 ttbt_elite_v4.py || echo "::warning::V4 shadow unavailable"
           timeout 120 python3 ttbt_elite_v5.py || echo "::warning::V5 shadow unavailable"
           timeout 240 python3 ttbt_elite_v8.py || echo "::warning::V8 shadow unavailable"

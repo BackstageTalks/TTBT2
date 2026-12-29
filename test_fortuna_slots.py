@@ -22,6 +22,22 @@ from ttbt_top5 import RESTORED, V5_SHADOW
 from ttbt_settle_display import SOURCE
 
 
+class WorkflowSlot(unittest.TestCase):
+    def test_explicit_slot_and_private_archive_are_isolated(self):
+        workflows=Path(__file__).parent/'.github'/'workflows'
+        for name in ('daily','hourly'):
+            data=(workflows/(name+'.yml')).read_text()
+            self.assertIn('options: [auto, nike, tipsport, fortuna]',data)
+            self.assertIn('default: auto',data)
+            self.assertLess(data.index('python3 ttbt_issue_guard.py'),data.index('python3 ttbt_offer_totals.py state'))
+            self.assertIn('python3 ttbt_offer_totals.py state || echo',data)
+            for marker in ('fortuna-partial-board','fortuna-archive-degraded'):
+                line=next(l for l in data.splitlines() if marker in l)
+                self.assertIn('>&3',line)
+        daily=(workflows/'daily.yml').read_text()
+        self.assertIn('test "$BOOK" != fortuna || python3 ttbt_fortuna.py || touch board-failed',daily)
+
+
 class FortunaSlots(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -198,6 +214,7 @@ class FortunaSlots(unittest.TestCase):
         self.verify_calls(opener,1)
         self.assertEqual(issue(self.elite,self.temp,self.now)['priced'],1)
         self.assertIn(good,load(self.folder/'daily150.json')[0]['picks'])
+        self.assertTrue((self.temp/'fortuna-archive-degraded').exists())
 
     def test_partial_board_is_one_request_without_followup(self):
         self.add(1)
@@ -206,6 +223,7 @@ class FortunaSlots(unittest.TestCase):
         self.hourly()
         self.verify_calls(opener,1)
         self.assertEqual(issue(self.elite,self.temp,self.now)['priced'],0)
+        self.assertTrue((self.temp/'fortuna-partial-board').exists())
 
     def test_hourly_no_fresh_forecast_spends_zero(self):
         self.add(1,ahead=4)
