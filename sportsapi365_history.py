@@ -201,6 +201,18 @@ def signature(row):
                  + [tuple(row["sets"]), tuple(tuple(x) for x in row["points"])])
 
 
+def page_arithmetic(total,page,length,more,total_pages=None,total_pages_present=False):
+    if (type(total) is not int or total<0 or not positive(page) or
+            type(length) is not int or not 0<=length<=LIMIT or type(more) is not bool):
+        raise Stop("pagination_count_inconsistent")
+    expected_pages=(total+LIMIT-1)//LIMIT
+    expected_length=max(0,min(LIMIT,total-(page-1)*LIMIT))
+    if (length!=expected_length or more!=(page<expected_pages) or page>max(1,expected_pages)
+            or (total_pages_present and (type(total_pages) is not int
+                or total_pages not in ({expected_pages} if total else {0,1})))):
+        raise Stop("pagination_count_inconsistent")
+
+
 def parse_page(obj, league, day, page, observed, indexed, quarantined):
     if (not isinstance(obj,dict) or obj.get("error") or "items" in obj
             or type(obj.get("page")) is not int or obj["page"]!=page
@@ -209,7 +221,8 @@ def parse_page(obj, league, day, page, observed, indexed, quarantined):
             or type(obj.get("hasMore")) is not bool or not isinstance(obj.get("events"),list)
             or len(obj["events"])>LIMIT or (obj["hasMore"] and not obj["events"])):
         raise Stop("unexpected_response_envelope")
-    counts = Counter()
+    page_arithmetic(obj["total"],page,len(obj["events"]),obj["hasMore"],obj.get("totalPages"),"totalPages" in obj)
+    counts = Counter({"cards_seen":0})
     seen, conflicts, out = {}, set(), {}
     for event in obj["events"]:
         counts["cards_seen"] += 1
@@ -355,6 +368,14 @@ class Inventory:
                     or type(obj["has_more"]) is not bool or not isinstance(obj["rows"],list)
                     or (obj["remaining"] is not None and (type(obj["remaining"]) is not int or not 0<=obj["remaining"]<CAP))):
                 raise Stop("archive_integrity")
+            page_arithmetic(obj["reported_total"],page,obj["counts"]["cards_seen"],obj["has_more"],
+                            obj.get("reported_total_pages"),"reported_total_pages" in obj)
+            receipt=file_obj(root,challenge)
+            receipt_day=parse_day(receipt["utc_day"])
+            if (challenge!=receipt_path(receipt_day,league,day,page) or receipt.get("league")!=league
+                    or receipt.get("day")!=day.isoformat() or receipt.get("page")!=page
+                    or receipt.get("schema")!=SCHEMA):
+                raise Stop("archive_integrity")
             if (league,day,page) in self.pages:
                 raise Stop("archive_integrity")
             self.pages[league,day,page]=obj
@@ -364,6 +385,18 @@ class Inventory:
                 if mid in self.index and self.index[mid]!=sig:
                     self.quarantine.add(mid)
                 self.index[mid]=sig
+        groups={(l,d) for l,d,n in self.pages}
+        for league,day in groups:
+            numbers=sorted(n for l,d,n in self.pages if l==league and d==day)
+            if numbers!=list(range(1,len(numbers)+1)):
+                raise Stop("archive_page_gap")
+            for n in numbers[1:]:
+                previous=self.pages[league,day,n-1]
+                following=self.pages[league,day,n]
+                if not previous["has_more"] or previous.get("pagination_issue"):
+                    raise Stop("archive_after_terminal_page")
+                if previous["reported_total"]!=following["reported_total"] and not following.get("pagination_issue"):
+                    raise Stop("archive_unmarked_pagination_drift")
         for f in sorted((root/PREFIX/"reservations"/today.isoformat()).glob("*/*/page-*.json")):
             p=f.relative_to(root)
             r=file_obj(root,p)
@@ -458,6 +491,8 @@ def collect(root, writer, league, start, end, max_calls, accounts, fetcher=fetch
                     "remaining":remaining,"has_more":more,"reported_total":obj["total"],
                     "pagination_issue":pagination_issue,"counts":counts,
                     "quarantined_ids":conflicts,"rows":rows}
+            if "totalPages" in obj:
+                result["reported_total_pages"]=obj["totalPages"]
             writer.write(page_path(league,day,page),result)
             inv.pages[league,day,page]=result
             inv.attempts.append((r,result))

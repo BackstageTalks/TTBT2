@@ -30,9 +30,13 @@ def card(mid=123,league="elite",day=DAY):
             "winnerCode":1,"matchWinner":"home","sourceUpdatedAt":"2026-12-20T12:00:00Z",
             "odds":{"should_never_persist":True}}
 
-def payload(page=1,more=False,total=1,events=None):
-    return {"events":[card(page)] if events is None else events,"page":page,
-            "limit":100,"total":total,"totalPages":2,"hasMore":more}
+def payload(page=1,more=False,total=None,events=None,day=DAY):
+    total=(len(events) if events is not None else 1) if total is None else total
+    size=max(0,min(100,total-(page-1)*100))
+    supplied=[card(int(day.strftime("%Y%m%d"))*100000+(page-1)*100+i,day=day)
+              for i in range(size)] if events is None else events
+    return {"events":supplied,"page":page,"limit":100,"total":total,
+            "totalPages":(total+99)//100,"hasMore":more}
 
 def account(alias="RAPIDAPI_KEY",balance=50,secret="invented-secret"):
     return m.key_accounts({alias:secret},{alias:balance})
@@ -93,6 +97,18 @@ class CollectorTests(unittest.TestCase):
                     {**payload(),"hasMore":1}, {**payload(),"limit":10},
                     {**payload(),"events":[],"hasMore":True}):
             with self.assertRaises(m.Stop):m.parse_page(obj,"elite",DAY,1,NOW,{},set())
+    def test_pagination_count_arithmetic(self):
+        for obj in (payload(events=[],total=20),payload(total=101,events=[card()]),
+                    payload(total=201,more=True,events=[card()]),
+                    {**payload(total=101,more=True),"totalPages":3},
+                    payload(total=100,more=True),
+                    {**payload(total=0,events=[]),"hasMore":True}):
+            with self.assertRaises(m.Stop):
+                m.parse_page(obj,"elite",DAY,1,NOW,{},set())
+        rows,_,_,more=m.parse_page(payload(total=0,events=[]),"elite",DAY,1,NOW,{},set())
+        self.assertEqual(rows,[]);self.assertFalse(more)
+        rows,_,_,more=m.parse_page(payload(page=2,total=101),"elite",DAY,2,NOW,{},set())
+        self.assertEqual(len(rows),1);self.assertFalse(more)
     def test_no_fake_empty_when_wrong_tournament(self):
         with self.assertRaisesRegex(m.Stop,"no_valid_source_rows"):
             m.parse_page(payload(events=[card(league="czech")]),"elite",DAY,1,NOW,{},set())
@@ -107,7 +123,7 @@ class CollectorTests(unittest.TestCase):
             self.assertTrue((self.root/m.receipt_path(TODAY,league,d,page)).is_file())
             actual=m.file_obj(self.root,m.receipt_path(TODAY,league,d,page))
             self.assertNotIn(key,json.dumps(actual))
-            return payload(page,more=page==1,total=2),"a"*64,50-page
+            return payload(page,more=page==1,total=101),"a"*64,50-page
         r,why=self.run_collect(fetch,max_calls=1)
         self.assertEqual(why,"run_cap"); self.assertEqual(r["attempted"],1)
         self.assertEqual(len(self.writer.paths),2)
@@ -154,10 +170,10 @@ class CollectorTests(unittest.TestCase):
         calls=[]
         def fetch(league,d,page,key):
             calls.append(key)
-            return payload(page,True,total=1000,events=[card(len(calls),day=d)]),"a"*64,49
+            return payload(page,page<90,total=8901,day=d),"a"*64,49
         # Six dated windows ending in terminal page after 90 requests each.
         def fetch2(league,d,page,key):
-            body,digest,left=fetch(league,d,page,key);body["hasMore"]=page<90
+            body,digest,left=fetch(league,d,page,key)
             return body,digest,left
         r,why=self.run_collect(fetch2,accounts=a,max_calls=450,followups=True,end=DAY+dt.timedelta(days=5))
         self.assertEqual(len(calls),450)
@@ -173,7 +189,7 @@ class CollectorTests(unittest.TestCase):
     def test_header_bounds_and_missing_fail_closed(self):
         for limit,left,expected in [("50","49",49),("20","19",19),("50","0",0),("51","50",None),("50","50",None),("50","NaN",None),(None,"10",None)]:
             self.assertEqual(m.quota_headers({"x-ratelimit-requests-limit":limit,"x-ratelimit-requests-remaining":left}),expected)
-        def missing(*a):return payload(more=True,total=2),"a"*64,None
+        def missing(*a):return payload(more=True,total=101),"a"*64,None
         with self.assertRaisesRegex(m.Stop,"unknown_quota_header"):self.run_collect(missing)
         self.assertEqual(len(self.writer.paths),2)
         with self.assertRaisesRegex(m.Stop,"unknown_quota_header"):self.run_collect(lambda *a:self.fail("rotated"))
@@ -182,7 +198,7 @@ class CollectorTests(unittest.TestCase):
         calls=[]
         def f(league,d,page,key):
             calls.append(key)
-            return payload(page,more=page==1,total=2),"a"*64,0
+            return payload(page,more=page==1,total=101),"a"*64,0
         self.run_collect(f,accounts=keys)
         self.assertEqual(calls,["key-one","key-two"])
     def test_cross_day_and_freeze(self):
@@ -193,7 +209,7 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaises(m.Stop):m.days(DAY,DAY+dt.timedelta(days=366),TODAY)
     def test_pagination_drift_persisted_and_stopped(self):
         def f(league,d,page,key):
-            return payload(page,True,total=page+20),"a"*64,49
+            return payload(page,True,total=10000+page),"a"*64,49
         with self.assertRaisesRegex(m.Stop,"pagination_total_changed"):self.run_collect(f)
         self.assertEqual(len(self.writer.paths),4)
         with self.assertRaisesRegex(m.Stop,"pagination_integrity_unproven"):self.run_collect(lambda *a:self.fail("drift continued"))
@@ -248,6 +264,13 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(m.Stop,"private_state_advanced"):
             w.write(m.page_path("elite",DAY,1),{"fixture":True})
         self.assertFalse((checkout/m.page_path("elite",DAY,1)).exists())
+    def test_reloaded_terminal_page_arithmetic_rejected(self):
+        self.run_collect(lambda *a:(payload(),"a"*64,49))
+        p=self.root/m.page_path("elite",DAY,1)
+        obj=json.loads(p.read_bytes());obj["reported_total"]=500;obj["reported_total_pages"]=5
+        p.write_bytes(m.canonical(obj))
+        with self.assertRaisesRegex(m.Stop,"pagination_count_inconsistent"):
+            self.run_collect(lambda *a:self.fail("false terminal accepted"))
     def test_corrupted_archive_checksums_fail_before_network(self):
         self.run_collect(lambda *a:(payload(),"a"*64,49))
         p=self.root/m.page_path("elite",DAY,1);obj=json.loads(p.read_bytes());obj["rows"][0]["home_name"]="corrupted"

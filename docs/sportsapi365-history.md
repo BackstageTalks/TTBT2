@@ -74,9 +74,18 @@ No fabricated BetRadar ID, no odds, no model changes. Deduplication compares
 native IDs plus time/participant/tournament/result signature across all
 archived pages. Consumers must exclude the union of `quarantined_ids` across
 all pages; a conflicting prior record is not a trusted canonical observation.
-Pagination stops on a changed total or page overlap; the affected day is
+Pagination verifies exact length and hasMore against total and totalPages (when supplied); a premature terminal page or inconsistent count cannot be marked complete. Pagination stops on a changed total or page overlap; the affected day is
 marked unproven, not silently counted complete. A wrong-league/malformed
 nonempty page cannot serve as empty-day evidence.
+
+The 450 aggregate is an accounting ceiling, **not demonstrated throughput**.
+This conservative first version makes two commits and up to six remote Git
+operations per successful page (plus private-repo visibility checks). The
+ordinary settlement writer may advance the state and cause a safe stop. Time
+the first separately approved pilot before claiming daily capacity. If needed,
+a follow-up can reserve bounded immutable page batches up front (charge every
+reservation), then checkpoint validated pages in fewer writes, retaining the
+same crash and refusal guards. Do not silently relax the daily hard stop.
 
 No live validation, quota consumption, control-plane activation or canonical
 import has occurred. Run offline tests and request independent review;
