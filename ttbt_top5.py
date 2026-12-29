@@ -1,5 +1,6 @@
 """Freeze TOP 5% once per new priced cohort, before kickoff. Research only."""
 import json
+import re
 from datetime import datetime,timedelta,timezone
 from math import isfinite
 from pathlib import Path
@@ -25,7 +26,7 @@ FINAL_LOW = dict(LOW,name='p72-m60-o140-v5')
 RESTORED = dict(PUBLIC_WIDE,name='p72-m50-o150-v3-restored')
 V5_SHADOW = dict(FINAL,name='p60-m50-o150-v5-shadow')
 PUBLIC_NAMES = (PUBLIC_WIDE['name'],FINAL['name'],RESTORED['name'])
-SK_CONTRACT_NAMES = (*PUBLIC_NAMES,V5_SHADOW['name'])    # first verified Slovak price, never changed later
+SK_CONTRACT_NAMES = (*PUBLIC_NAMES,V5_SHADOW['name'])    # first verified eligible price, never changed later
 # The former public rule. It runs on privately for comparison and stays the V4 shadow filter.
 OLD = dict(name='p60-o150',probability=.60,market=0,odds=1.50)
 UNLINKED_REVIEW = 50    # settled unlinked picks of the public rule before blocking is judged
@@ -39,6 +40,7 @@ PUBLIC_WIDE_SWITCH = datetime(2026,12,26,5,tzinfo=timezone.utc)  # 06:00 Bratisl
 
 FINAL_SWITCH = datetime(2026,12,29,5,tzinfo=timezone.utc)
 RESTORE_SWITCH = datetime(2026,12,29,12,15,36,tzinfo=timezone.utc)    # owner decision, prospective only
+TIPS_EQUIVALENCE_SWITCH = datetime(2026,12,29,13,19,32,tzinfo=timezone.utc)  # TT owner exception, prospective only
 
 
 def public_rule(now):
@@ -50,21 +52,29 @@ def public_rule(now):
 
 
 def verified_sk_quote(q):
-    """Only exact SK source contracts validated by existing quote collectors.
+    """Exact SK source contracts and the owner's TT-only Tipsport equivalence.
 
-    Tipsport currently supplies a .cz source; do not infer SK availability.
-    Add future SK bookmakers only when their collector verifies real SK prices.
+    Tipsport is accepted from its existing validated Czech Pulse collector
+    after the owner decision. Keep the actual bookmaker and .cz provenance;
+    this is not a native SK endpoint and no other foreign book is admitted.
     """
     sources = {'Niké SK': ('www.nike.sk','/tipovanie/zapas/'),
                'Fortuna SK': ('www.ifortuna.sk','/stavkovanie/stolny-tenis/')}
     target = sources.get(q.get('bookmaker'))
-    if q.get('provider')!='Pulse' or not target or not isinstance(q.get('source'),str):
+    if q.get('provider')!='Pulse' or not isinstance(q.get('source'),str):
         return False
     try:
         url = urlsplit(q['source'])
-        return (url.scheme=='https' and url.netloc==target[0]
-                and url.path.startswith(target[1]) and len(url.path)>len(target[1]))
-    except ValueError:
+        if q.get('bookmaker')=='Tipsport':
+            # Match the exact event slug contract in ttbt_tipsport.validate.
+            # Do not accept native-SK claims, inferred URLs or other CZ books.
+            return (parse_time(q['observed'])>=TIPS_EQUIVALENCE_SWITCH
+                    and url.scheme=='https' and url.netloc=='www.tipsport.cz'
+                    and not url.query and not url.fragment
+                    and re.fullmatch(r'/kurzy/zapas/[a-z0-9-]+/[1-9]\d+',url.path) is not None)
+        return bool(target and url.scheme=='https' and url.netloc==target[0]
+                    and url.path.startswith(target[1]) and len(url.path)>len(target[1]))
+    except (ValueError,TypeError,KeyError):
         return False
 
 
