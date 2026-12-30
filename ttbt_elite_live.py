@@ -279,7 +279,7 @@ def refresh(root,temp,now):
             diagnostic("FAILED",failure_code(validation))
             raise
         diagnostic("PARTIAL",failure_code(exc))
-        return
+        return "PARTIAL_SOURCE"
     except Exception as exc:
         diagnostic("FAILED",failure_code(exc))
         raise
@@ -294,8 +294,10 @@ def refresh(root,temp,now):
         raise
     if quarantined:
         diagnostic("PARTIAL","QUARANTINED_CONFLICT")
+        return "PARTIAL_CONFLICT"
     else:
         diagnostic("COMPLETE","OK")
+        return "COMPLETE"
 
 
 def alias(name):

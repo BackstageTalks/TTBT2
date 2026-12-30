@@ -11,6 +11,7 @@ on:
         default: auto
 permissions:
   contents: read
+  checks: read
   actions: write
 concurrency:
   group: ttbt-fortuna-daily
@@ -26,7 +27,7 @@ jobs:
           persist-credentials: false
       - run: |
           source scripts/quiet.sh
-          python3 -m unittest discover
+          python3 -m unittest discover 3>/dev/null
       - name: Read private state
         id: state
         env:
@@ -58,7 +59,7 @@ jobs:
         run: |
           source scripts/quiet.sh
           mkdir official-html
-          python3 -c 'from ttbt_elite_live import *; started=dt.datetime.now(UTC); Path("official-html/refresh-started").write_text(started.isoformat()); refresh(Path("state/elite"),Path("official-html"),started)'
+          python3 ttbt_daily_health.py
       - name: Freeze independent forecasts before Pulse
         if: steps.plan.outputs.active == 'true' && steps.official.outcome == 'success'
         id: independent
@@ -79,7 +80,7 @@ jobs:
           git add elite
           git diff --cached --quiet || git commit -m "Save independent Elite predictions $SLOT"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
-          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state || (sleep 5 && bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state)
           test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
       - name: Check that fresh frozen fixtures can be priced
         if: steps.plan.outputs.active == 'true' && steps.independent-save.outcome == 'success'
@@ -106,7 +107,7 @@ jobs:
           git add "claims/$slot" "claims/$slot.calls"
           git commit -m "Reserve $slot"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state
-          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state || (sleep 5 && bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state)
           test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
           echo "active=true" >> "$GITHUB_OUTPUT"
       - name: Collect and score
@@ -147,6 +148,8 @@ jobs:
           git add claims issues history.json performance.json elite TTBT.html TTBT.json distributions sets-points.json
           git diff --cached --quiet || git commit -m "Record $SLOT"
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state || (sleep 5 && bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state)
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
       - name: Publish to BlinQ
         # A run dispatched by the hourly job does not trigger the display workflow by itself.
         if: steps.plan.outputs.active == 'true' && github.event_name == 'workflow_dispatch'
@@ -160,7 +163,14 @@ jobs:
         run: |
           source scripts/quiet.sh
           test ! -f capture/unhealthy && test ! -f board-failed && test "${{ steps.official.outcome }}" != failure && test "${{ steps.independent.outcome }}" != failure && test "${{ steps.independent-save.outcome }}" != failure
-      - if: failure()
+      - name: Report daily health
+        if: failure() || startsWith(steps.official.outputs.health, 'PARTIAL_')
+        timeout-minutes: 2
+        env:
+          DAILY_NOTIFY: 'yes'
+          HEALTH: ${{ steps.official.outputs.health }}
+          JOB_STATUS: ${{ job.status }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           source scripts/quiet.sh
-          echo "::error::TTBT import, delivery, price coverage, delayed settlement or end-of-day zero picks. Inspect run."
+          python3 ttbt_daily_health.py >&3 || echo "::error::Daily health unavailable" >&3
