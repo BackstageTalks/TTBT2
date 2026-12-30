@@ -2,6 +2,7 @@
 
 A full run that keeps failing must not hold back every price read of the slot. After its first failure the
 hourly read goes on by itself, and the full run gets a new try once its last failure is two hours old.
+A run that succeeded without a claim found no match to price yet: the next hour simply starts it again.
 """
 import json
 import sys
@@ -19,7 +20,7 @@ def decide(runs,now):
     when = lambda text:datetime.fromisoformat(text.replace('Z','+00:00'))
     if not isinstance(runs, list):
         return False,False
-    failed = []
+    done = []
     busy = False
     try:
         for r in runs:
@@ -29,17 +30,22 @@ def decide(runs,now):
                 return False,False
             if created < slot:
                 continue
-            if status == 'completed' and conclusion == 'failure':
-                failed.append(updated)
+            if status == 'completed' and conclusion in ('failure','timed_out','startup_failure'):
+                done.append((updated,True))
+            elif status == 'completed' and conclusion == 'success':
+                done.append((updated,False))
+            elif status == 'completed' and conclusion == 'cancelled':
+                continue    # says nothing about the board
             elif status in ('queued','in_progress','pending','waiting','requested') and conclusion is None:
                 busy = True
             else:
                 return False,False
     except (TypeError, KeyError, ValueError, AttributeError):
         return False,False
+    last,failed = max(done,default=(None,False))
     if not failed:
         return not busy,False
-    return not busy and now-max(failed)>=RETRY,True
+    return not busy and now-last>=RETRY,True
 
 
 if __name__=='__main__':

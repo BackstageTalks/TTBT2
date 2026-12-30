@@ -30,9 +30,21 @@ class FullRun(unittest.TestCase):
         for status in ('queued','pending','in_progress'):
             self.assertEqual(decide([run(5,status)],NOW),(False,False))
         for bad in (None, {}, [None], [{}], [dict(run(5),conclusion=None)],
-                    [dict(run(5),created_at='bad')], [dict(run(5),conclusion='success')],
-                    [run(15),dict(run(5),conclusion='success')]):
+                    [dict(run(5),created_at='bad')], [dict(run(5),conclusion='unknown')]):
             self.assertEqual(decide(bad,NOW),(False,False))
+
+    def test_success_without_a_claim_is_started_again_every_hour(self):
+        done = lambda minutes:dict(run(minutes),conclusion='success')
+        self.assertEqual(decide([done(5)],NOW),(True,False))
+        self.assertEqual(decide([run(60),done(5)],NOW),(True,False))
+        self.assertEqual(decide([done(60),run(5)],NOW),(False,True))
+        self.assertEqual(decide([done(5),run(1,'queued')],NOW),(False,False))
+
+    def test_other_endings(self):
+        ended = lambda minutes,how:dict(run(minutes),conclusion=how)
+        self.assertEqual(decide([ended(5,'timed_out')],NOW),(False,True))
+        self.assertEqual(decide([ended(5,'cancelled')],NOW),(True,False))
+        self.assertEqual(decide([run(60),ended(5,'cancelled')],NOW),(False,True))
 
     def test_workflow_asks_before_starting(self):
         text = Path('.github/workflows/hourly.yml').read_text()
