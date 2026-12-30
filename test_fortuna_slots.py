@@ -136,7 +136,7 @@ class FortunaSlots(unittest.TestCase):
 
     def daily(self):
         self.claim(self.local_day+'-2')
-        prepare(self.elite,self.temp,self.now,self.now)
+        prepare(self.elite,self.temp,self.now,self.now,book='fortuna')
         # The real daily preceding command is a no-provider operation for explicit Fortuna.
         runpy.run_module('ttbt_run',run_name='__main__')
         with self.assertRaises(SystemExit) as result:
@@ -160,7 +160,7 @@ class FortunaSlots(unittest.TestCase):
         market,c=self.add(3,odds=(2.0,1.8))
         invalid,d=self.add(4)
         d['markets'][0]['isActive']=False
-        soon,e=self.add(5,ahead=4)
+        soon,e=self.add(5,ahead=2)
         started,f=self.add(6,ahead=-1,live=True)
         old,g=self.add(7,odds=(1.9,2.1))
         g['markets']=[]  # unchanged previously issued public pick
@@ -249,7 +249,7 @@ class FortunaSlots(unittest.TestCase):
         self.assertTrue((self.temp/'fortuna-partial-board').exists())
 
     def test_hourly_no_fresh_forecast_spends_zero(self):
-        self.add(1,ahead=4)
+        self.add(1,ahead=2)
         self.write()
         opener,_=self.fake_board()
         self.hourly()
@@ -277,7 +277,7 @@ class FortunaSlots(unittest.TestCase):
         self.claim(os.environ['SLOT'])
         with self.assertRaises(OSError):
             ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now)
-        prepare(self.elite,self.temp,self.now,self.now)
+        prepare(self.elite,self.temp,self.now,self.now,book='fortuna')
         with self.assertRaises(ValueError):
             ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now+timedelta(minutes=13))
         self.assertFalse(opener.calls)
@@ -286,10 +286,10 @@ class FortunaSlots(unittest.TestCase):
         self.add(1,ahead=6)
         self.write()
         self.claim(self.local_day+'-2')
-        self.assertTrue(prepare(self.elite,self.temp,self.now,self.now))
+        self.assertTrue(prepare(self.elite,self.temp,self.now,self.now,book='fortuna'))
         opener,_=self.fake_board(dict(events=[],total=0))
-        # Proof remains within twelve minutes, but kickoff is now only three minutes away.
-        self.assertTrue(ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now+timedelta(minutes=3)))
+        # Proof remains within twelve minutes, but kickoff is now exactly two minutes away.
+        self.assertTrue(ttbt_fortuna.daily_slot(self.root,self.temp,os.environ,self.now+timedelta(minutes=4)))
         self.verify_calls(opener,0)
         self.assertFalse((self.temp/'unhealthy').exists())
 
@@ -480,7 +480,7 @@ class FortunaSlots(unittest.TestCase):
         # Partial daily ingestion reobserves exactly one row. The other two
         # old rows are still within 2h, but cannot obtain daily quotes/receipts.
         collect(self.elite,{a:('23',self.now.date()),omitted:('23',self.now.date())})
-        prepare(self.elite,self.temp,self.now,self.now)
+        prepare(self.elite,self.temp,self.now,self.now,book=book)
         independent=self.elite/'independent'; independent.mkdir()
         save(independent/'fixture.json',self.forecasts)
         runpy.run_module('ttbt_run',run_name='__main__')

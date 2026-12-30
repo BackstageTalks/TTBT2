@@ -5,7 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 from ttbt_pulse_daily import timestamp,write_once
 from ttbt_ledger import load,parse_time
-from ttbt_rich import NAME,fresh_frozen_forecasts
+from ttbt_rich import NAME,fresh_frozen_forecasts,price_lead
 
 MARKER = 'issue-ready.json'
 
@@ -15,7 +15,7 @@ def fingerprint(quote):
                                      ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
 
 
-def prepare(root,temp,now,refresh_started,scope=None,locks=None):
+def prepare(root,temp,now,refresh_started,scope=None,locks=None,book=None):
     """Call after the official refresh and before asking for prices.
 
     `locks` names the fixtures confirmed by this run when others rest on an earlier, still current row.
@@ -26,13 +26,18 @@ def prepare(root,temp,now,refresh_started,scope=None,locks=None):
     if refresh_started>now:
         raise ValueError('official refresh is in the future')
     forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
-    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started,book=book)
     if scope is not None:
         fresh.intersection_update(scope)
     if fresh:
+        # Fortuna's shorter price horizon must not create new odds-independent LOCKS.
+        lock_fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started) & fresh
         prior = {i:sorted({fingerprint(q) for q in forecasts[i]['quotes']}) for i in sorted(fresh)}
-        write_once(temp/MARKER,dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior,
-                                  locks=sorted(fresh if locks is None else fresh & set(locks))))
+        proof = dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior,
+                     locks=sorted(lock_fresh if locks is None else lock_fresh & set(locks)))
+        if book is not None:
+            proof['book'] = book
+        write_once(temp/MARKER,proof)
     return fresh
 
 
@@ -59,23 +64,28 @@ def issue(root,temp,now,price_failed=False):
     if not refresh_started<=began<=now or now-began>timedelta(minutes=12):
         raise ValueError('expired or invalid issuance proof')
     forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
-    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    book = proof.get('book')
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started,book=book)
     fresh.intersection_update(proof['prior'])
+    lock_fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started) & fresh
     quotes = {}
     if not price_failed:
         for i in sorted(fresh):
             baseline = set(proof['prior'][i])
             actual = [q for q in forecasts[i]['quotes']
-                      if began<=parse_time(q['observed'])<=now and fingerprint(q) not in baseline]
+                      if began<=parse_time(q['observed'])<=now and fingerprint(q) not in baseline
+                      and parse_time(forecasts[i]['start'])>now+price_lead(
+                          'fortuna' if book=='fortuna' and q.get('bookmaker')=='Fortuna SK' else None)]
             if actual:
                 quotes[i] = actual
     if quotes:
         from ttbt_top5 import update
-        update(root,now,eligible_quotes=quotes)
-    if fresh:
+        options = dict(fortuna_short=True) if book=='fortuna' else {}
+        update(root,now,eligible_quotes=quotes,**options)
+    if lock_fresh:
         from ttbt_winners import update
         try:
-            update(root,now,eligible_ids=fresh & set(proof['locks']))    # receipts of issued picks go on either way
+            update(root,now,eligible_ids=lock_fresh & set(proof['locks']))    # receipts of issued picks go on either way
         except Exception as exc:
             # Keep the existing odds-independent LOCKS failure isolation.
             print('::warning::Winner predictions unavailable',type(exc).__name__)

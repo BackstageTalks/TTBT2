@@ -44,7 +44,7 @@ def collect(elite,temp,env,opener=None,scope=None):
                 fixtures, links, scope, len(accepted), sum(bool(f[6] and f[7]) for f in fixtures), root=elite)
     except Exception:
         pass
-    quotes(elite,timestamp(),fixtures=accepted,scope=scope)
+    quotes(elite,timestamp(),fixtures=accepted,book='Fortuna SK',scope=scope)
     if ambiguous:
         print('::warning::Fortuna ambiguous official matches excluded',len(ambiguous))
         (temp/'fortuna-ambiguous-link').touch()
@@ -75,11 +75,11 @@ def daily_slot(root,temp,env,now):
         raise ValueError('missing or expired Fortuna reservation')
     proof = load(temp/MARKER)
     began,refresh_started = map(parse_time,(proof['began'],proof['refresh_started']))
-    if not proof['prior'] or not refresh_started<=began<=now or now-began>timedelta(minutes=12):
+    if proof.get('book') not in (None,'fortuna') or not proof['prior'] or not refresh_started<=began<=now or now-began>timedelta(minutes=12):
         raise ValueError('missing or expired issuance proof')
     elite = root/'elite'
     forecasts,cards = load(elite/NAME/'forecasts.json'),load(elite/'official.json')
-    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started)
+    fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started,book=proof.get('book'))
     if not fresh.intersection(proof['prior']):
         # A long reservation/preflight may leave no safely priceable fixture.
         # Preserve the claim, record zero actual spend and do not call Pulse.
