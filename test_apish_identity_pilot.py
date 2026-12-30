@@ -2,6 +2,7 @@ import copy
 import datetime as dt
 import json
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -59,10 +60,10 @@ class IdentityPilot(unittest.TestCase):
         b,h,a=payload();p,s=m.verify(b,h,DAY,100,a);self.assertEqual((len(p),s['verified']),(1,1))
     def test_reject_partial_payload(self):
         b,h,a=payload();b['events']=[];b['count']=0
-        with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
+        p,summary=m.verify(b,h,DAY,100,a);self.assertEqual(summary['missing'],1);self.assertFalse(summary['complete']);self.assertEqual(p,[])
     def test_reject_more_pages(self):
         b,h,a=payload();b['hasMore']=True
-        with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
+        p,summary=m.verify(b,h,DAY,100,a);self.assertFalse(summary['complete']);self.assertEqual(len(p),1)
     def test_reject_mismatch_balance(self):
         b,h,a=payload();h['x-credits-remaining']='98'
         with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
@@ -71,14 +72,14 @@ class IdentityPilot(unittest.TestCase):
         with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
     def test_reject_duplicate_event(self):
         b,h,a=payload();b['events']*=2;b['count']=2
-        with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
+        p,summary=m.verify(b,h,DAY,100,a);self.assertFalse(summary['complete']);self.assertEqual(summary['held'],1);self.assertFalse(p)
     def test_reject_wrong_utc_day(self):
         b,h,a=payload();b['date']='2026-07-02'
         with self.assertRaises(Exception):m.verify(b,h,DAY,100,a)
     def test_collection_exact_three_calls_and_receipt(self):
         fixtures=[payload(d,111+i,100-i) for i,d in enumerate(m.DATES)]
         originals={d:f[2] for d,f in zip(m.DATES,fixtures)}
-        with tempfile.TemporaryDirectory() as t, patch.object(m,'original',return_value=originals), patch.object(m,'response',side_effect=[f[:2] for f in fixtures]) as req:
+        with tempfile.TemporaryDirectory() as t, patch.object(m,'original',return_value=originals), patch.object(m,'response',side_effect=[f[:2] for f in fixtures]) as req, patch.object(m,'durable_receipt'):
             root=Path(t);self.seed(root)
             m.collect(root,object(),'fake',NOW)
             self.assertEqual(req.call_count,3)
@@ -88,7 +89,7 @@ class IdentityPilot(unittest.TestCase):
             self.assertEqual(req.call_count,3)
     def test_stop_on_http_failures_without_retry(self):
         for status in (401,403,429):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as t, patch.object(m,'original',return_value={}), patch.object(m,'response',side_effect=HTTPError('https://invalid',status,'fake',{},None)) as req:
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as t, patch.object(m,'original',return_value={d:payload(d)[2] for d in m.DATES}), patch.object(m,'response',side_effect=HTTPError('https://invalid',status,'fake',{},None)) as req, patch.object(m,'durable_receipt'):
                 root=Path(t);self.seed(root)
                 with self.assertRaises(Exception):m.collect(root,object(),'fake',NOW)
                 self.assertEqual(req.call_count,1)
@@ -105,6 +106,54 @@ class IdentityPilot(unittest.TestCase):
             self.assertEqual(json.loads((root/m.RECEIPT).read_text())['max_credits'],3)
             with self.assertRaises(Exception):m.reserve(root,object(),'fake',NOW)
             self.assertEqual(acc.call_count,1)
+    def test_same_name_distinct_native_ids_not_identity_merge(self):
+        a, e = sample(mid=111)
+        a2,e2=sample(mid=112)
+        e2['home_team']['id']=444;e2['raw']['homeTeam']['id']=444
+        b,h,_=payload();b['events']=[e,e2];b['count']=2
+        original={111:('Czech Liga Pro',a),112:('Czech Liga Pro',a2)}
+        facts,summary=m.verify(b,h,DAY,100,original)
+        self.assertTrue(summary['complete']);self.assertEqual({f['source_home_id'] for f in facts},{222,444})
+        for f in facts:f['day']=DAY
+        self.assertEqual(m.alias_counts(facts,{DAY:original})['ambiguous_name_labels'],1)
+    def test_partial_day_keeps_prior_and_current_verified_evidence(self):
+        f1=payload(m.DATES[0],111,100);f2=payload(m.DATES[1],112,99)
+        a3,e3=sample(m.DATES[1],113);a4,e4=sample(m.DATES[1],114)
+        e4['raw']['homeTeam']['id']=999  # mismatched native ID is held, not recovered
+        f2[0]['events'].append(e4);f2[0]['count']=2
+        f2[2][113]=('Czech Liga Pro',a3);f2[2][114]=('Czech Liga Pro',a4)
+        originals={m.DATES[0]:f1[2],m.DATES[1]:f2[2],m.DATES[2]:payload(m.DATES[2])[2]}
+        with tempfile.TemporaryDirectory() as t,patch.object(m,'original',return_value=originals),patch.object(m,'durable_receipt'),patch.object(m,'response',side_effect=[f1[:2],f2[:2]]) as req:
+            root=Path(t);self.seed(root)
+            with self.assertRaises(Exception):m.collect(root,object(),'fake',NOW)
+            self.assertEqual(req.call_count,2)
+            r=json.loads((root/m.RECEIPT).read_text());result=json.loads((root/m.RESULT).read_text())
+            self.assertEqual(r['status'],'stopped');self.assertEqual(len(r['completed']),1)
+            self.assertEqual((r['attempts'][1]['verified'],r['attempts'][1]['missing'],r['attempts'][1]['held']),(1,1,1))
+            self.assertFalse(result['complete']);self.assertFalse(result['canonical_ready']);self.assertEqual({v['event'] for v in result['rows']},{111,112})
+    def test_earlier_evidence_persists_on_later_quota_failure(self):
+        f1=payload(m.DATES[0],111,100);f2=payload(m.DATES[1],112,99);f2[1]['x-credits-remaining']='93'
+        originals={m.DATES[0]:f1[2],m.DATES[1]:f2[2],m.DATES[2]:payload(m.DATES[2])[2]}
+        with tempfile.TemporaryDirectory() as t,patch.object(m,'original',return_value=originals),patch.object(m,'durable_receipt'),patch.object(m,'response',side_effect=[f1[:2],f2[:2]]) as req:
+            root=Path(t);self.seed(root)
+            with self.assertRaises(Exception):m.collect(root,object(),'fake',NOW)
+            self.assertEqual(req.call_count,2)
+            r=json.loads((root/m.RECEIPT).read_text());result=json.loads((root/m.RESULT).read_text())
+            self.assertEqual(r['attempts'][1]['held'],1);self.assertEqual(len(result['rows']),1)
+    def test_durable_receipt_exact_tracked_readback(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);self.seed(root)
+            def git(*args):return subprocess.run(['git','-C',t,*args],check=True,capture_output=True).stdout
+            git('init','-q');git('config','user.name','Synthetic');git('config','user.email','synthetic@example.invalid')
+            git('add',m.RECEIPT.as_posix());git('commit','-qm','reserve');git('fetch','.','HEAD')
+            m.durable_receipt(root)
+            (root/m.RECEIPT).write_text('{}')
+            with self.assertRaises(Exception):m.durable_receipt(root)
+    def test_untracked_receipt_denies_charge(self):
+        with tempfile.TemporaryDirectory() as t,patch.object(m,'original',return_value={}),patch.object(m,'response') as req:
+            root=Path(t);self.seed(root)
+            with self.assertRaises(Exception):m.collect(root,object(),'fake',NOW)
+            req.assert_not_called()
     def seed(self,root):
         p=root/m.RECEIPT;p.parent.mkdir(parents=True);p.write_text(json.dumps({'days':list(m.DATES),'max_credits':3,'free_before':100,'reserved_at':NOW.isoformat(),'status':'reserved','completed':[]}))
 

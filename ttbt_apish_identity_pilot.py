@@ -6,7 +6,8 @@ import hashlib
 import json
 import os
 import sys
-from collections import Counter
+import subprocess
+from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -88,10 +89,11 @@ def proof_event(e, archived):
     need(positive(h) and positive(a) and h != a)
     raw = e['raw']
     need(raw['id'] == row[0] and positive(raw['id']))
-    need(raw['homeTeam']['id'] == h and raw['awayTeam']['id'] == a)
+    need(positive(raw['homeTeam']['id']) and positive(raw['awayTeam']['id']) and raw['homeTeam']['id'] == h and raw['awayTeam']['id'] == a)
     need(raw['homeTeam']['name'] == row[2] and raw['awayTeam']['name'] == row[3])
     need(type(raw['startTimestamp']) is int and dt.datetime.fromtimestamp(raw['startTimestamp'], dt.timezone.utc) == utc(row[1]))
     need(raw['status']['type'] == 'finished' and e['status'] == 'finished')
+    need(all(type(v) is int for v in (e['home_score'],e['away_score'],raw['homeScore']['current'],raw['awayScore']['current'])))
     need([e['home_score'],e['away_score']] == row[6])
     need([raw['homeScore']['current'],raw['awayScore']['current']] == row[6])
     for i, pair in enumerate(row[7], 1):
@@ -103,25 +105,78 @@ def proof_event(e, archived):
 
 
 def verify(body, headers, date, expected, originals):
+    # Invalid quota or day envelope cannot support any evidence from this response.
     need(type(body.get('credits_used')) is int and body['credits_used'] == 1 and headers.get('x-credits-used') == '1')
     need(headers.get('x-credits-remaining') == str(expected-1))
     need(body.get('date') == date and type(body.get('utc_offset')) is int and body['utc_offset'] == 0)
-    need(not body.get('hasMore') and not body.get('has_more') and not body.get('next_page') and not body.get('next_cursor'))
     events = body['events']
-    need(isinstance(events,list) and type(body['count']) is int and body['count'] == len(events))
-    need(body.get('total',len(events)) == len(events))
+    need(isinstance(events, list))
+    envelope_complete = (type(body.get('count')) is int and body['count'] == len(events)
+                        and type(body.get('total',len(events))) is int and body.get('total',len(events)) == len(events)
+                        and not any(body.get(k) for k in ('hasMore','has_more','next_page','next_cursor','next','truncated')))
     seen = {}
+    duplicates = set()
+    malformed = 0
     for e in events:
-        need(e['sport'] == 'table-tennis' and positive(e['id']) and e['id'] not in seen and utc(e['start_time']).date().isoformat() == date)
-        seen[e['id']] = e
-    need(set(originals) <= set(seen))  # never treat a partial day as coverage
+        try:
+            mid = e['id']
+            need(positive(mid))
+            if mid in seen or mid in duplicates:
+                duplicates.add(mid)
+                seen.pop(mid,None)
+                continue
+            need(e['sport'] == 'table-tennis' and utc(e['start_time']).date().isoformat() == date)
+            seen[mid] = e
+        except Exception:
+            malformed += 1
+            # A malformed occurrence must not allow a second copy of this ID.
+            if isinstance(e, dict) and positive(e.get('id')):
+                duplicates.add(e['id'])
+                seen.pop(e['id'],None)
     proof = []
+    missing = held = 0
+    by_league = {l:{'archive':0,'verified':0,'missing':0,'held':0} for l in LEAGUES}
     for mid, (league, archived) in sorted(originals.items()):
-        item = proof_event(seen[mid], archived)
-        item['league'] = league
-        proof.append(item)
-    return proof, {'day':date,'archive_rows':len(originals),'verified':len(proof),'response_rows':len(events),
-                   'response_sha':digest(body),'by_league':dict(Counter(x['league'] for x in proof))}
+        c=by_league[league];c['archive']+=1
+        if mid in duplicates:
+            held+=1;c['held']+=1
+        elif mid not in seen:
+            missing+=1;c['missing']+=1
+        else:
+            try:
+                item=proof_event(seen[mid],archived)
+            except Exception:
+                held+=1;c['held']+=1
+                continue
+            item['league']=league
+            proof.append(item);c['verified']+=1
+    complete = envelope_complete and not duplicates and not malformed and not missing and not held
+    return proof, {'day':date,'archive_rows':len(originals),'verified':len(proof),'missing':missing,'held':held,
+                   'malformed_response_rows':malformed,'duplicate_event_ids':len(duplicates),'complete':bool(complete),
+                   'response_rows':len(events),'response_sha':digest(body),'by_league':by_league}
+
+
+def durable_receipt(root):
+    """The immediately preceding CAS step fetched the remote commit back to FETCH_HEAD.
+
+    Compare tracked bytes as well as commit IDs; no credential or network access here.
+    """
+    def git(*args):
+        return subprocess.run(['git','-C',str(root),*args],check=True,capture_output=True,timeout=10).stdout
+    need(git('rev-parse','HEAD') == git('rev-parse','FETCH_HEAD'))
+    need(git('show','HEAD:'+RECEIPT.as_posix()) == (root / RECEIPT).read_bytes())
+    need(not (root / RECEIPT).is_symlink())
+
+
+def alias_counts(evidence, originals):
+    """A display name is not an identity. Report ambiguous labels, never merge IDs."""
+    name_ids=defaultdict(set);id_names=defaultdict(set)
+    for item in evidence:
+        archived=originals[item['day']][item['event']][1]
+        for name,native in zip(archived[2:4],(item['source_home_id'],item['source_away_id'])):
+            name_ids[name].add(native);id_names[native].add(name)
+    return {'ambiguous_name_labels':sum(len(v)>1 for v in name_ids.values()),
+            'native_ids_with_multiple_labels':sum(len(v)>1 for v in id_names.values())}
 
 
 def reserve(root, opener, key, now, run_id=None):
@@ -140,32 +195,44 @@ def collect(root, opener, key, now, run_id=None):
     need(receipt['status']=='reserved' and receipt['completed']==[] and receipt['days']==list(DATES) and receipt['max_credits']==CAP and receipt.get('run_id')==run_id)
     need(type(receipt['free_before']) is int and CAP <= receipt['free_before'] <= 1000)
     need(utc(receipt['reserved_at']).date() == now.date() and not (root / RESULT).exists())
+    durable_receipt(root)
     receipt['status']='stopped'
     evidence = []
-    name_ids = {}
-    id_names = {}
+    receipt['attempts'] = []
+    current = None
     try:
         for i, d in enumerate(DATES):
+            current=d
             # Three distinct attempts only, no retries or dynamic endpoint selection.
             q = urlencode(dict(sport='table-tennis',date=d,top=20,utc_offset=0,raw=1,fresh=1))
             body, headers = response(opener, key, MATCHES + q)
             rows, summary = verify(body, headers,d,receipt['free_before']-i,originals[d])
-            # Check stable IDs across repeated exact native names, no fuzzy matching.
             for item in rows:
-                archived = originals[d][item['event']][1]
-                for name, native in zip(archived[2:4], (item['source_home_id'], item['source_away_id'])):
-                    need(name_ids.setdefault(name, native) == native and id_names.setdefault(native, name) == name)
+                item['day']=d
             evidence.extend(rows)
+            receipt['attempts'].append(summary)
+            current=None
+            if not summary['complete']:
+                receipt['stop_reason']='partial_or_ambiguous_day'
+                need(False)
             receipt['completed'].append(summary)
-        write(root / RESULT, {'schema':'apish-identity-pilot-v1','canonical_ready':False,'rows':evidence},exclusive=True)
         receipt['status']='complete'
     except HTTPError as error:
         receipt['stop_reason'] = 'http_' + str(error.code)
         raise
     except Exception:
-        receipt['stop_reason'] = 'validation_or_transport_failed'
+        receipt.setdefault('stop_reason','validation_or_transport_failed')
         raise
     finally:
+        if current is not None:
+            receipt['attempts'].append({'day':current,'archive_rows':len(originals[current]),'verified':0,
+                                        'held':len(originals[current]),'missing':None,'complete':False})
+        receipt['alias_diagnostics']=alias_counts(evidence,originals)
+        receipt['verified']=len(evidence)
+        if evidence:
+            # Keep exact event facts even on a later partial day; none is canonical-ready.
+            write(root / RESULT, {'schema':'apish-identity-pilot-v1','canonical_ready':False,
+                                  'complete':receipt['status']=='complete','rows':evidence},exclusive=True)
         write(path,receipt)
 
 
