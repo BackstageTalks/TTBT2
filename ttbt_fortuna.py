@@ -38,6 +38,12 @@ def collect(elite,temp,env,opener=None,scope=None):
     accepted = [f for f in fixtures if f[6] and f[7] and f[0] in links
                 and links[f[0]]['official_event'] not in ambiguous
                 and (scope is None or links[f[0]]['official_event'] in scope)]
+    try:
+        from ttbt_counts import observe
+        observe('Fortuna', load(path)['body']['events'], now, load(elite/'official.json'),
+                fixtures, links, scope, len(accepted), sum(bool(f[6] and f[7]) for f in fixtures), root=elite)
+    except Exception:
+        pass
     quotes(elite,timestamp(),fixtures=accepted,scope=scope)
     if ambiguous:
         print('::warning::Fortuna ambiguous official matches excluded',len(ambiguous))

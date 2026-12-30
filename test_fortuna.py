@@ -49,6 +49,11 @@ class Fortuna(unittest.TestCase):
             issues = [load(p) for p in elite.glob('issues/*/*.json')]
             return done,freeze([],load(elite/NAME/'forecasts.json'),{c[0]:c},NOW,daily=True),issues
 
+    def test_coverage_failure_keeps_read_and_issue(self):
+        with patch("ttbt_counts.persist", side_effect=OSError) as write:
+            self.test_one_bookmaker_is_enough()
+            write.assert_called_once()
+
     def test_one_bookmaker_is_enough(self):
         game = fixture()
         game.update(league=ELITE,home='Alpha J.',away='Beta K.')

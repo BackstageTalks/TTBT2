@@ -26,6 +26,19 @@ class Nike(unittest.TestCase):
         self.cards={c[0]:c}
         self.p={c[0]:dict(start=c[1],ids=c[8:10],players=c[2:4],match_a=.65,issued=SEEN)}
 
+    def test_rich_coverage(self):
+        from ttbt_rich import NAME, save, load, quotes
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root/NAME).mkdir()
+            next(iter(self.p.values()))["quotes"] = []
+            save(root/NAME/"forecasts.json", self.p)
+            save(root/NAME/"score.json", {})
+            save(root/"official.json", self.cards)
+            quotes(root,self.now,receipt=self.data)
+            bucket = next(iter(load(root/"coverage.json").values()))
+            self.assertEqual(bucket["nike"]["paired"], 1)
+
     def test_reverse_and_duplicate(self):
         row=next(iter(pair(self.data,self.cards,self.p,self.now)["board"].values()))
         self.assertEqual(row["ordered_odds"],[2.1,1.8])
@@ -34,14 +47,15 @@ class Nike(unittest.TestCase):
         self.data["body"]["events"]*=2
         self.assertFalse(pair(self.data,self.cards,self.p,self.now)["board"])
 
-    def test_unmatched_names_are_printed(self):
+    def test_unmatched_names_are_private(self):
         for s in self.r["markets"][0]["selections"]:
             if s["canonicalOutcome"]=="HOME":
                 s["rawName"]="Gamma K."
         self.r["home"]="Gamma K."
         with patch("builtins.print") as out:
             self.assertFalse(pair(self.data,self.cards,self.p,self.now)["board"])
-        self.assertIn("Gamma K. - Alpha J.",out.call_args.args[1])
+        self.assertNotIn("Gamma",str(out.call_args_list))
+        out.assert_not_called()
 
     def test_stale_suspended_and_late(self):
         with self.assertRaises(ValueError):

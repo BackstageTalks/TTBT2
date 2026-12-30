@@ -105,6 +105,16 @@ def run(root, temp, slot, book="nike", scope=None):
             continue
         _,fixtures,_ = normalize(receipts,code,cutoff)
         if code=="elite":
+            try:
+                from ttbt_counts import observe
+                from ttbt_elite_live import link
+                cards = load(roots["elite"]/"official.json")
+                links = link(cards, fixtures, cutoff)
+                observe("Fortuna", load(path)["body"]["events"], cutoff, cards,
+                        fixtures, links, None, sum(bool(r.get("official")) for r in report["board"]),
+                        sum(bool(f[6] and f[7]) for f in fixtures), root=roots["elite"])
+            except Exception:
+                pass
             capture_shadow(roots["elite"],failures,fixtures=fixtures)
         feed = preview(today,fixtures,cutoff,league)
         write_once(temp/("daily.json" if code=="czech" else "elite.json"),feed)
