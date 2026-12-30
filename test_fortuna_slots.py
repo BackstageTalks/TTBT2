@@ -27,7 +27,7 @@ class WorkflowSlot(unittest.TestCase):
         workflows=Path(__file__).parent/'.github'/'workflows'
         for name in ('daily','hourly'):
             data=(workflows/(name+'.yml')).read_text()
-            self.assertIn('options: [auto, nike, tipsport, fortuna]',data)
+            self.assertIn('options: [auto, nike, tipsport, fortuna, leagues]',data)
             self.assertIn('default: auto',data)
             self.assertLess(data.index('python3 ttbt_issue_guard.py'),data.index('python3 ttbt_offer_totals.py state'))
             self.assertIn('python3 ttbt_offer_totals.py state || echo',data)

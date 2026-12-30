@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       book:
-        description: Bookmaker to read; explicit Fortuna replaces a slot; auto remains Niké or Tipsport
+        description: Bookmaker to read; auto is Niké or Tipsport; leagues reads Czech Liga Pro or TT Cup on Fortuna instead of TT Elite
         type: choice
-        options: [auto, nike, tipsport, fortuna]
+        options: [auto, nike, tipsport, fortuna, leagues]
         default: auto
 permissions:
   contents: read
@@ -49,7 +49,9 @@ jobs:
           git config user.email "$(printf '%s@%s' 'github-actions[bot]' users.noreply.github.com)"
           hour=$((10#$(TZ=Europe/Bratislava date +%H)))
           full=$(TZ=Europe/Bratislava date +%F)-$((hour/6))
-          if test "$hour" -lt 18 && ! test -e "claims/$full"; then
+          leagues=no
+          if test "$READ_BOOK" = leagues; then leagues=yes; READ_BOOK=fortuna; fi
+          if test $leagues = no && test "$hour" -lt 18 && ! test -e "claims/$full"; then
             # The full run reads the same board, so its first start spends nothing here. Once it failed, prices are read
             # by this run and the full one is tried again every two hours.
             plan=$(env -u SPORT_DATA_TOKEN gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml/runs?branch=main&per_page=20" \
@@ -79,10 +81,17 @@ jobs:
           PULSE_M: ${{ env.BOOK == 'nike' && secrets.PULSE_M || '' }}
           PULSE_B: ${{ env.BOOK == 'fortuna' && secrets.PULSE_B || '' }}
           PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
+          READ: ${{ inputs.book }}
+          ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
         run: |
           source scripts/quiet.sh
           mkdir capture
           # A failed read is reported at the end, after the rest is saved.
+          if test "$READ" = leagues; then
+            python3 ttbt_leagues.py || touch board-failed
+            python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
+            exit 0
+          fi
           python3 ttbt_hourly.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
           python3 ttbt_issue_guard.py
@@ -110,6 +119,7 @@ jobs:
           source ../scripts/quiet.sh
           set -eu
           git add TTBT.html TTBT.json elite claims distributions sets-points.json
+          if test -d leagues; then git add leagues; fi
           if ! git diff --cached --quiet; then
             git commit -m "Record $SLOT"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)

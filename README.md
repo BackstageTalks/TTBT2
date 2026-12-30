@@ -101,3 +101,11 @@ network) lets rows up to two hours old stand in, and the run shows a warning. An
 or a page that contradicts a stored result stops the run. New TOP picks need a new price from this run, where the
 bookmaker confirms both players and the exact kickoff. New LOCKS need a row confirmed by the same run, because no
 bookmaker checks them. The two hour limit of every price and issue check is unchanged.
+
+## Czech Liga Pro and TT Cup
+
+`hourly.yml` with `book=leagues` reads one Fortuna board, Czech Liga Pro in even and TT Cup in odd hours, instead of the TT Elite
+board of Fortuna. It uses the same key, reservation and monthly cap. Before the board it reads today's API.SH day list and up to ten
+missing past days, one credit each; without it no pick is made. `ttbt_leagues.py` rates the players, adds picks to the private
+`leagues/ledger.json` and settles them by both player IDs and the start. The limits and weights are private (`leagues/model.json`).
+TT Elite, its models, TOP and LOCKS are not touched; on the page the new picks follow the TT Elite rows of the day.
