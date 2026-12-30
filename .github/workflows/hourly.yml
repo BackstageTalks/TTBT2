@@ -80,6 +80,7 @@ jobs:
           python3 ttbt_hourly.py || touch board-failed
           python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
           python3 ttbt_issue_guard.py
+          test ! -f capture/schedule-reused || echo "::warning::Official schedule refused ($(cat capture/schedule-reused)); rows up to two hours old were used" >&3
           test ! -f capture/fortuna-partial-board || echo "::warning::Fortuna board is paginated; only the first page was read" >&3
           test ! -f capture/fortuna-ambiguous-link || echo "::warning::Fortuna ambiguous official matches excluded" >&3
           test ! -f capture/fortuna-archive-degraded || echo "::warning::Fortuna private market archive unavailable" >&3

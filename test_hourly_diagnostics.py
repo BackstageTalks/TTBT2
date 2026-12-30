@@ -1,4 +1,5 @@
 """Offline diagnostic regressions: actual hourly entrypoint and quiet output."""
+from datetime import timedelta
 import os
 import runpy
 import subprocess
@@ -43,6 +44,11 @@ class HourlyDiagnostic(unittest.TestCase):
                                                        PULSE_M='synthetic-key'),clear=True))
         stack.enter_context(patch.object(ttbt_pulse_daily,'timestamp',return_value=NOW))
 
+    def past(self):
+        card=list(self.card)
+        card[10]=(NOW-timedelta(hours=2,seconds=1)).isoformat()
+        put(self.elite/'official.json',{self.uid:card})
+
     def failed(self, exc, stage, reason, attempts, markers):
         with patch('os.write') as write, self.assertRaises(type(exc)) as failure:
             runpy.run_module('ttbt_hourly',run_name='__main__')
@@ -55,6 +61,7 @@ class HourlyDiagnostic(unittest.TestCase):
         self.assertFalse((self.elite/ttbt_rich.NAME/'winners.json').exists())
 
     def test_real_official_preflight_http_429_zero_attempts(self):
+        self.past()
         error=HTTPError('https://unused.invalid/'+PRIVATE,429,PRIVATE,{},None)
         with patch.object(ttbt_settle_display,'urlopen',side_effect=error) as web, \
              patch.object(ttbt_settle_display.time,'sleep') as sleep, patch.object(ttbt_keys,'board') as pulse:
@@ -65,6 +72,7 @@ class HourlyDiagnostic(unittest.TestCase):
         self.assertFalse((self.temp/'spent').exists())
 
     def test_missing_listing_from_actual_refresh(self):
+        self.past()
         with patch.object(ttbt_settle_display,'fetch',return_value='') as fetch, \
              patch.object(ttbt_settle_display,'list_tournaments',return_value={}), \
              patch.object(ttbt_keys,'board') as pulse:

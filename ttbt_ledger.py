@@ -112,7 +112,9 @@ def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def publish(root, receipts, now, targets=(), code="czech", other_issued=0, board_only=False):
+def publish(root, receipts, now, targets=(), code="czech", other_issued=0, board_only=False,scope=None):
+    if scope is not None and (code!="elite" or not board_only):
+        raise ValueError("Scoped Elite board only")
     league = LEAGUES[code][0]
     history = load(root/"history.json")
     prior, trials = {}, {}
@@ -141,6 +143,11 @@ def publish(root, receipts, now, targets=(), code="czech", other_issued=0, board
         if audit["official_finals"].get("conflict"):
             raise ValueError("conflicting Elite final")
         links = link(official,fixtures,now)
+        if scope is not None:
+            # Full link first: filtering before matching can hide ambiguity.
+            fixtures = [f for f in fixtures if f[0] in links
+                        and links[f[0]]["official_event"] in scope]
+            links = {f[0]:links[f[0]] for f in fixtures}
     report = issue(history, [f for f in fixtures if f[13] not in seen], now, prior,official,links)
     if code=="elite":
         claimed={k for path in (root/"nike").glob("*.json") for k in load(path)["picks"]}

@@ -103,16 +103,18 @@ def save(path,data):
     temp.replace(path)
 
 
-def quotes(root,now,receipt=None,fixtures=None,validate=None,book='Niké SK'):
+def quotes(root,now,receipt=None,fixtures=None,validate=None,book='Niké SK',scope=None):
     from ttbt_nike import pair
     from ttbt_elite_live import link
     path = root/NAME/'forecasts.json'
     if not path.exists():
         return
     prior,cards = load(path),load(root/'official.json')
+    # Filter after matching, on the full index: a smaller one could hide an ambiguous pair.
+    allowed = fresh_frozen_forecasts(cards,prior,now) & set(scope) if scope is not None else None
     def add(i,ids,start,odds,book,seen,url):
         p = prior.get(i)
-        if (not p or set(ids)!=set(p['ids']) or start!=p['start'] or
+        if (allowed is not None and i not in allowed or not p or set(ids)!=set(p['ids']) or start!=p['start'] or
             not parse_time(p['issued'])<=parse_time(seen)<=now<parse_time(start)):
             return
         q = dict(provider='Pulse',bookmaker=book,observed=seen,source=url,

@@ -47,12 +47,12 @@ def validate(r,seen):
                 selections=[values[k][1] for k in ('HOME','AWAY')])
 
 
-def collect(elite,temp,env,opener=None):
+def collect(elite,temp,env,opener=None,scope=None):
     manifest,path,_ = board(temp,env,'tipsport',opener)
     print(BOOK,manifest['status'],[a.get('http_status') for a in manifest['attempts']])
     if manifest['status']!='complete':
         return False
-    quotes(elite,timestamp(),receipt=load(path),validate=validate,book=BOOK)
+    quotes(elite,timestamp(),receipt=load(path),validate=validate,book=BOOK,scope=scope)
     return True
 
 

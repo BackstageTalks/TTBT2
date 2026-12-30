@@ -8,7 +8,7 @@ from ttbt_keys import BOOKMAKERS, FOLDER, board
 from ttbt_pulse_daily import timestamp,TZ
 from ttbt_rich import NAME,quotes,load
 from ttbt_issue_guard import prepare
-from ttbt_settle_display import collect,upcoming
+from ttbt_settle_display import CURRENT,ready,upcoming
 from ttbt_settle_checked import failure_code
 
 
@@ -98,7 +98,7 @@ def read(diagnostic):
     if not re.fullmatch(re.escape(str(now.date()))+r'-h\d{4}',slot) or claim.read_text().strip()!=os.environ['GITHUB_RUN_ID']:
         raise ValueError('missing or expired reservation')
     elite = Path('state/elite')
-    # Refresh first: a stale schedule would waste the request.
+    # Schedule first: a stale one would waste the request.
     diagnostic.stage = 'TARGETS'
     winners = elite/NAME/'winners.json'
     targets = upcoming(load(elite/NAME/'forecasts.json'),load(elite/'official.json'),timestamp(),
@@ -109,11 +109,13 @@ def read(diagnostic):
         with Path('capture/spent').open('x') as spent:
             spent.write(f'{book} 0\n')
         raise SystemExit(0)
-    refresh_start = timestamp()
     diagnostic.stage = 'OFFICIAL_REFRESH'
-    collect(elite,targets)
+    targets,confirmed,refused = ready(elite,targets,timestamp)
+    if refused:
+        Path('capture/schedule-reused').write_text(failure_code(refused))
     diagnostic.stage = 'ISSUE_PROOF'
-    fresh = prepare(elite,Path('capture'),timestamp(),refresh_start)
+    checked = timestamp()
+    fresh = prepare(elite,Path('capture'),checked,checked-CURRENT,scope=set(targets),locks=confirmed)
     if not set(targets) & fresh:
         diagnostic.stage = 'ZERO_SPEND'
         with Path('capture/spent').open('x') as spent:
@@ -122,7 +124,7 @@ def read(diagnostic):
     diagnostic.begin_board(book)
     if book in ('tipsport','fortuna'):
         collector = ttbt_tipsport if book=='tipsport' else ttbt_fortuna
-        if not collector.collect(elite,Path('capture'),os.environ):
+        if not collector.collect(elite,Path('capture'),os.environ,scope=fresh):
             diagnostic.reason = 'BOARD_UNAVAILABLE'
             raise ValueError('board unavailable')
         raise SystemExit(0)
@@ -133,7 +135,7 @@ def read(diagnostic):
         diagnostic.reason = board_reason(manifest)
         raise ValueError('board unavailable')
     diagnostic.stage = 'QUOTE_PROJECTION'
-    quotes(elite,timestamp(),receipt=load(path))
+    quotes(elite,timestamp(),receipt=load(path),scope=fresh)
 
 
 def main():
