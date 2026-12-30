@@ -40,3 +40,39 @@ class AuditTests(unittest.TestCase):
         result = list(walk_forward(matches[::-1], detail, 0, timedelta(hours=2), fit))
         self.assertEqual(result, [('2', .5), ('3', .5)])
         self.assertEqual(sizes, [1])
+
+class ArchiveAdapter(unittest.TestCase):
+    def test_round_trip(self):
+        import csv
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from elite_audit import archive_rows
+        from ttbt_v3 import archive
+        row = dict(source_row='x', league='TT Elite Series', scheduled_utc='2001-01-02T03:04:00Z',
+                   home_name='Zulu', away_name='Alpha', sets_home='3', sets_away='0',
+                   home_close_source='1.37', away_close_source='2.69', set_scores='11-4 11-2 11-5')
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp)/'fake.csv'
+            with p.open('w') as f:
+                w = csv.writer(f, delimiter=';')
+                w.writerow(['Event date','Event time (UTC)','Tournament','Player 1','Player 2',
+                            'Match result (sets)','Player 1 closing odds','Player 2 closing odds',
+                            *[f'Set {i}' for i in range(1,6)]])
+                w.writerows(archive_rows([row,dict(row,source_row='skip')],{'skip'},row['league']))
+            (m,), detail, _ = archive([p])
+            self.assertEqual((m.a,m.sets_a,m.odds_a,m.y),('alpha',0,2.69,0))
+            self.assertEqual(detail[m.identity][1][0],(4,11))
+        with self.assertRaises(ValueError):
+            list(archive_rows([dict(row,sets_away='1')],set(),row['league']))
+
+    def test_fast_solver(self):
+        from elite_audit import dense_ratings
+        import ttbt_elite_v5 as model
+        try:
+            import numpy
+        except ImportError:
+            self.skipTest('optional offline dependency')
+        w = {('a','b'):4,('b','a'):1,('b','c'):2,('c','b'):0}
+        actual = dense_ratings(w, model.RIDGE)
+        for k,v in model.ratings(w).items():
+            self.assertAlmostEqual(actual[k],v,places=9)

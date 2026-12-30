@@ -76,11 +76,14 @@ def refit(samples, penalty, iterations):
     for _ in range(iterations):
         p = 1/(1+np.exp(-x @ w))
         h = (x.T*(p*(1-p))) @ x + penalty*np.eye(len(w))
-        w += np.linalg.solve(h, x.T @ (y-p) - penalty*w)
+        step = np.linalg.solve(h, x.T @ (y-p) - penalty*w)
+        w += step
+        if abs(step).max() < 1e-12:
+            break
     return dict(weights=w.tolist())
 
 
-def walk_forward(matches, detail, minimum_history, delay, fit):
+def walk_forward(matches, detail, minimum_history, delay, fit, dense=False):
     """Use archive() output. fit receives only available past (features, label) pairs.
 
     Archive starts are naive UTC. Delay estimates completion. Emit probabilities
@@ -100,22 +103,36 @@ def walk_forward(matches, detail, minimum_history, delay, fit):
             raise ValueError("ambiguous archive fixture")
         unique.add(key)
         days[match.day].append((match, start))
-    played, pending, samples = [], [], []
+    pending, samples = [], []
     counts = defaultdict(int)
+    previous = None
+    won = {h: defaultdict(float) for h in model.HALF_LIVES}
+    pairs = defaultdict(list)
     for day in sorted(days):
+        ready = []
         waiting = []
         for m, t, features in pending:
             if t + delay > model.midnight(day):
                 waiting.append((m, t, features))
                 continue
-            played.append((m, t))
+            ready.append((m, t))
             counts[m.a] += 1
             counts[m.b] += 1
             if features is not None:
                 samples.append((features, m.y))
         pending = waiting
-        tables = [model.ratings(model.weights(played, day, h)) for h in model.HALF_LIVES]
-        pairs = model.meetings(played)
+        tables = []
+        for h, weights in won.items():
+            if previous:
+                decay = .5**((day-previous).days/h)
+                for key in weights:
+                    weights[key] *= decay
+            for key, value in model.weights(ready, day, h).items():
+                weights[key] += value
+            tables.append(dense_ratings(weights, model.RIDGE) if dense else model.ratings(weights))
+        previous = day
+        for key, values in model.meetings(ready).items():
+            pairs[key].extend(values)
         frozen = fit(tuple(samples)) if samples else None
         for m, t in sorted(days[day], key=lambda z: (z[1], z[0].identity)):
             features = None
@@ -124,3 +141,43 @@ def walk_forward(matches, detail, minimum_history, delay, fit):
                 if frozen is not None:
                     yield m.identity, model.infer(features, frozen)
             pending.append((m, t, features))
+
+
+def archive_rows(rows, excluded, league):
+    """Translate private archive facts into the original archive() CSV schema."""
+    from datetime import datetime, timedelta
+    for r in rows:
+        if r['source_row'] in excluded:
+            continue
+        t = datetime.fromisoformat(r['scheduled_utc'])
+        if t.utcoffset() != timedelta() or t.second or t.microsecond or r['league'] != league:
+            raise ValueError('unexpected source time or competition')
+        scores = r['set_scores'].split()
+        if len(scores) != int(r['sets_home']) + int(r['sets_away']) or len(scores) > 5:
+            raise ValueError('incomplete sets')
+        yield [t.strftime('%d.%m.%Y'), t.strftime('%H:%M'), league, r['home_name'],
+               r['away_name'], r['sets_home'] + ':' + r['sets_away'],
+               r['home_close_source'], r['away_close_source'],
+               *[s.replace('-', ':') for s in scores], *['']*(5-len(scores))]
+
+
+def dense_ratings(won, ridge):
+    """Vectorized equivalent of the offline Bradley-Terry solver."""
+    import numpy as np
+    names = sorted({a for pair in won for a in pair})
+    index = {a: i for i, a in enumerate(names)}
+    w = np.zeros((len(names), len(names)))
+    for (a, b), v in won.items():
+        w[index[a], index[b]] = v
+    n = w+w.T
+    r = np.zeros(len(names))
+    for _ in range(60):
+        p = 1/(1+np.exp(r[None]-r[:, None]))
+        h = -n*p*(1-p)
+        h[np.diag_indices(len(r))] += ridge-h.sum(1)
+        step = np.linalg.solve(h, (w-n*p).sum(1)-ridge*r)
+        size = abs(step).max(initial=0.)
+        r += step*min(1., 1/max(size, 1e-12))
+        if size < 1e-3:
+            return dict(zip(names, r.tolist()))
+    raise ValueError('no convergence')
