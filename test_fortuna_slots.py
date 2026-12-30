@@ -257,6 +257,16 @@ class FortunaSlots(unittest.TestCase):
         self.assertFalse((self.temp/MARKER).exists())
         self.assertEqual(issue(self.elite,self.temp,self.now),dict(official=0,priced=0))
 
+    def test_hourly_does_not_price_a_held_tournament_from_fresh_cache(self):
+        self.add(1)
+        self.write()
+        save(self.elite/'official-quarantine.json',{'schema':1,'tournaments':{'23':'POINTS_CONFLICT'}})
+        opener,_=self.fake_board()
+        self.hourly(refresh=False)
+        self.verify_calls(opener,0)
+        self.assertFalse((self.temp/MARKER).exists())
+        self.assertEqual(issue(self.elite,self.temp,self.now),dict(official=0,priced=0))
+
     def test_daily_without_claim_or_proof_refuses_before_request(self):
         self.add(1)
         self.write()

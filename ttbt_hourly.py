@@ -9,6 +9,7 @@ from ttbt_pulse_daily import timestamp,TZ
 from ttbt_rich import NAME,quotes,load
 from ttbt_issue_guard import prepare
 from ttbt_settle_display import CURRENT,ready,upcoming
+from ttbt_elite_live import load_quarantine
 from ttbt_settle_checked import failure_code
 
 
@@ -103,6 +104,8 @@ def read(diagnostic):
     winners = elite/NAME/'winners.json'
     targets = upcoming(load(elite/NAME/'forecasts.json'),load(elite/'official.json'),timestamp(),
                        winners=load(winners) if winners.exists() else ())
+    blocked = load_quarantine(elite)
+    targets = {uid:target for uid,target in targets.items() if target[0] not in blocked}
     print('Qualifying forecasts ahead',len(targets),'tournaments',len({t for t,_ in targets.values()}))
     if not targets:
         diagnostic.stage = 'ZERO_SPEND'
