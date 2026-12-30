@@ -34,7 +34,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ttbt-sportsapi365-manual
+  group: ttbt-sportsapi365-history
   cancel-in-progress: false
 jobs:
   probe:
@@ -60,6 +60,18 @@ jobs:
         run: |
           source scripts/quiet.sh
           python -m unittest discover -v
+      - name: Exclude a day reserved by the detail pilot
+        if: inputs.perform_requests == true
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          test "$DATA_REPO" = BackstageTalks/TTBT
+          bash scripts/read-state.sh
+          python sportsapi365_details_guard.py state
+          # Keep the existing report-saving fresh checkout and behavior.
+          mv state private-probe-guard-state
       - name: Check coverage
         env:
           SPORTSAPI365_RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}

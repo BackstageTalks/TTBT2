@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from sportsapi365_details_guard import detail_claim_present
 
 UTC = dt.timezone.utc
 HOST = "table-tennis-api-live-scores-stats-odds-predictions.p.rapidapi.com"
@@ -378,6 +379,8 @@ class GitArchive:
 class Inventory:
     def __init__(self, root, today):
         self.root, self.today = root, today
+        if detail_claim_present(root,today):
+            raise Stop("detail_pilot_reserved_today")
         self.pages, self.index, self.quarantine, self.attempts = {}, {}, set(), []
         for f in sorted((root/PREFIX/"pages").glob("*/*/page-*.json")):
             p = f.relative_to(root)
