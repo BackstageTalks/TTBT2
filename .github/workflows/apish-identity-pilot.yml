@@ -1,0 +1,54 @@
+name: TTBT isolated API.SH identity pilot
+# Only after owner confirms auto-top-up off, dedicated TT key, free quota and separate activation.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_ASH_IDENTITY_PILOT_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_ASH_IDENTITY_PILOT_ENABLED: ${{ vars.TTBT_ASH_IDENTITY_PILOT_ENABLED }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private archive
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Verify pinned private archive and free-only account
+        env:
+          ASH_L: ${{ secrets.ASH_L }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_apish_identity_pilot.py reserve
+      - name: Durable one-time reservation
+        id: reservation
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-apish-identity-pilot.sh reserve
+      - name: Isolated identity proof
+        env:
+          ASH_L: ${{ secrets.ASH_L }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_apish_identity_pilot.py collect
+      - name: Private evidence only
+        if: always() && steps.reservation.outcome == 'success'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-apish-identity-pilot.sh complete
