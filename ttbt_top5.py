@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from ttbt_ledger import load,parse_time,timestamp
 from ttbt_links import unlinked
 from ttbt_pulse_daily import TZ
-from ttbt_rich import NAME,save
+from ttbt_rich import NAME,save,price_lead
 
 # Picks on BlinQ from 22 December 2026, chosen on 2024 and checked on 2025 (README).
 # From 24 December the floor is 1.50. What the lower floor alone would add goes to the LOCKS card.
@@ -133,7 +133,7 @@ def books(pick,quotes,frozen,now):
             pick.setdefault('skipped',[]).append(q['bookmaker'])
 
 
-def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0):
+def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0,fortuna_short=False):
     public_wide = daily and rule['name'] in SK_CONTRACT_NAMES
     since = RESTORE_SWITCH if rule['name'] in (RESTORED['name'],V5_SHADOW['name']) else PUBLIC_WIDE_SWITCH
     if public_wide and now<since:
@@ -147,7 +147,7 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0)
     for i,p in forecasts.items():
         r = cards.get(i)
         if (i in used or not valid_probability(p.get('match_a')) or not r or r[7]!='scheduled' or r[1]!=p['start'] or
-                r[8:10]!=p['ids'] or parse_time(p['start'])<=now+timedelta(minutes=5)):
+                r[8:10]!=p['ids'] or parse_time(p['start'])<=now+price_lead('fortuna' if fortuna_short else None)):
             continue
         # Native V3 forecasts predate model labels. Never relabel another model as V3.
         if rule['name']==RESTORED['name'] and p.get('model','elite-v3-01')!='elite-v3-01':
@@ -157,6 +157,8 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0)
         prices = [q for q in p['quotes'] if q['provider']=='Pulse'
                   and parse_time(p['issued'])<=parse_time(q['observed'])<=now
                   and now-parse_time(q['observed'])<=timedelta(minutes=10)
+                  and parse_time(p['start'])>now+price_lead(
+                      'fortuna' if fortuna_short and q.get('bookmaker')=='Fortuna SK' and verified_sk_quote(q) else None)
                   and len(q['odds'])==2 and all(isfinite(x) and x>1 for x in q['odds'])]
         if daily:
             confidence = max(p['match_a'],1-p['match_a'])
@@ -271,7 +273,7 @@ def rated(root,forecasts,cards,now):
         return {}
 
 
-def compare_v5(folder,issued,final,cards,now):
+def compare_v5(folder,issued,final,cards,now,fortuna_short=False):
     """Keep the original public cap and exclusions. New V3 picks remain comparable."""
     path = folder/'rule-v5-shadow.json'
     shadow = load(path) if path.exists() else []
@@ -282,13 +284,13 @@ def compare_v5(folder,issued,final,cards,now):
     used = {i for b in historical for i in b['eligible']}
     offset = sum(len(b['picks']) for b in historical if local_day(b['frozen'])==betting_day(now))
     available = {i:p for i,p in final.items() if i not in used}
-    shadow = freeze(shadow,available,cards,now,daily=True,rule=V5_SHADOW,daily_taken_offset=offset)
+    shadow = freeze(shadow,available,cards,now,daily=True,rule=V5_SHADOW,daily_taken_offset=offset,fortuna_short=fortuna_short)
     metrics = {k:v for k,v in summary(shadow,cards,now).items() if k!='items'}
     save(path,shadow)
     return shadow,metrics
 
 
-def update(root,now,eligible_quotes=None):
+def update(root,now,eligible_quotes=None,fortuna_short=False):
     folder = root/NAME
     forecasts,cards = load(folder/'forecasts.json'),load(root/'official.json')
     # The production caller passes only quotes received in this successful run.
@@ -296,7 +298,7 @@ def update(root,now,eligible_quotes=None):
     fresh = forecasts if eligible_quotes is None else {
         i:dict(forecasts[i],quotes=qs) for i,qs in eligible_quotes.items() if i in forecasts}
     path = folder/'top5.json'
-    batches = freeze(load(path) if path.exists() else [],fresh,cards,now)
+    batches = freeze(load(path) if path.exists() else [],fresh,cards,now,fortuna_short=fortuna_short and eligible_quotes is not None)
     save(path,batches)
     daily_path = folder/'daily150.json'
     old_path = folder/'old-rule.json'
@@ -317,7 +319,7 @@ def update(root,now,eligible_quotes=None):
                 (old_path,former,OLD,SWITCH,fresh),(low_path,low,low_rule,SWITCH,final),
                 (wide_path,wide,WIDE,FLOOR_SWITCH,fresh)]
     for path,prior,rule,since,source in policies:
-        daily = freeze(prior,source,cards,now,daily=True,rule=rule)
+        daily = freeze(prior,source,cards,now,daily=True,rule=rule,fortuna_short=fortuna_short and eligible_quotes is not None)
         for batch in daily:
             for i,p in batch['picks'].items():
                 if i in forecasts:
@@ -348,7 +350,7 @@ def update(root,now,eligible_quotes=None):
     if now>=RESTORE_SWITCH:
         # An unavailable private comparison must not abort the current TOP or LOCKS run.
         try:
-            shadow,metrics = compare_v5(folder,issued,final,cards,now)
+            shadow,metrics = compare_v5(folder,issued,final,cards,now,fortuna_short=fortuna_short and eligible_quotes is not None)
             batches_by_rule[V5_SHADOW['name']] = shadow
             score[V5_SHADOW['name']] = metrics
         except Exception as e:

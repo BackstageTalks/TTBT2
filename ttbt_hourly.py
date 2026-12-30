@@ -118,7 +118,7 @@ def read(diagnostic):
         Path('capture/schedule-reused').write_text(failure_code(refused))
     diagnostic.stage = 'ISSUE_PROOF'
     checked = timestamp()
-    fresh = prepare(elite,Path('capture'),checked,checked-CURRENT,scope=set(targets),locks=confirmed)
+    fresh = prepare(elite,Path('capture'),checked,checked-CURRENT,scope=set(targets),locks=confirmed,book=book)
     if not set(targets) & fresh:
         diagnostic.stage = 'ZERO_SPEND'
         with Path('capture/spent').open('x') as spent:

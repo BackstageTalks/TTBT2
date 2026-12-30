@@ -13,7 +13,12 @@ from ttbt_pulse_daily import timestamp
 ROOT = Path('state/elite')
 
 
-def fresh_frozen_forecasts(cards, forecasts, now, observed_since=None):
+def price_lead(book=None):
+    """Minimum remaining seconds for a price; only the named Fortuna collector differs."""
+    return timedelta(seconds=120 if book in ('fortuna', 'Fortuna SK') else 300)
+
+
+def fresh_frozen_forecasts(cards, forecasts, now, observed_since=None, book=None):
     """IDs with a verified, current official schedule and immutable pre-match forecast.
 
     This is only a paid-request preflight, not a TOP or LOCKS selection rule.
@@ -28,7 +33,7 @@ def fresh_frozen_forecasts(cards, forecasts, now, observed_since=None):
         if (now-timedelta(hours=2) <= seen <= now
                 and (observed_since is None or observed_since <= seen)
                 and issued <= now
-                and now+timedelta(minutes=5) < start <= now+timedelta(days=1)):
+                and now+price_lead(book) < start <= now+timedelta(days=1)):
             ready.add(uid)
     return ready
 
@@ -111,7 +116,8 @@ def quotes(root,now,receipt=None,fixtures=None,validate=None,book='Niké SK',sco
         return
     prior,cards = load(path),load(root/'official.json')
     # Filter after matching, on the full index: a smaller one could hide an ambiguous pair.
-    allowed = fresh_frozen_forecasts(cards,prior,now) & set(scope) if scope is not None else None
+    pricing_book = 'Fortuna SK' if fixtures is not None and receipt is None and book=='Fortuna SK' else None
+    allowed = fresh_frozen_forecasts(cards,prior,now,book=pricing_book) & set(scope) if scope is not None else None
     def add(i,ids,start,odds,book,seen,url):
         p = prior.get(i)
         if (allowed is not None and i not in allowed or not p or set(ids)!=set(p['ids']) or start!=p['start'] or
