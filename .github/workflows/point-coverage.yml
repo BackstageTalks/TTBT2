@@ -37,9 +37,9 @@ jobs:
           print("Free verified",day)
           for league in ("tt-elite-series","tt-cup","setka-cup"):
               time.sleep(6.3)
-              games=read(f"matches?league={league}&date={day}&status=finished&has_points=true")
-              print(league,"first page",len(games))
-              for game in games[:2]:
+              games=read(f"matches?league={league}&date={day}&status=finished")
+              print(league,"first page",len(games),"flagged",sum(g.get("has_points")==True for g in games))
+              for game in sorted(games,key=lambda g:not g.get("has_points"))[:2]:
                   ident=game.get("id","")
                   if not re.fullmatch("mt_[a-zA-Z0-9_-]+",ident): continue
                   time.sleep(6.3)
@@ -56,3 +56,4 @@ jobs:
                           known+=int(p.get("server") in ("a","b"))
                   print(league,"rows single known",len(points),single,known)
           PY
+
