@@ -402,6 +402,111 @@ class FortunaSlots(unittest.TestCase):
                 for row in load(path)['board']:
                     self.assertIn(row['official']['official_event'],(a,cached))
 
+    def scoped_daily(self,book):
+        """Daily proof after partial ingest constrains all three actual collectors and replay."""
+        from types import SimpleNamespace
+        import ttbt_elite_live as live
+        import ttbt_settle_display as display
+        import ttbt_winners
+        import ttbt_keys
+        import ttbt_tipsport
+        from test_tipsport import event
+        a,ga=self.add(1)
+        omitted,gb=self.add(2)
+        cached0,gc=self.add(3)
+        cached=cached0.replace(':23:',':24:')
+        self.cards[cached]=self.cards.pop(cached0)
+        self.cards[cached][0],self.cards[cached][11]=cached,SOURCE+'24'
+        self.forecasts[cached]=self.forecasts.pop(cached0)
+        for uid,age in ((a,90),(omitted,90),(cached,10)):
+            self.cards[uid][10]=(self.now-timedelta(minutes=age)).isoformat()
+        self.write()
+        old={i:dict(start=self.forecasts[i]['start'],players=self.forecasts[i]['players'],
+                    ids=self.forecasts[i]['ids'],issued=self.forecasts[i]['issued'],
+                    side=0,probability=.8,rank=n,frozen=self.forecasts[i]['issued'],books=[])
+             for n,i in enumerate((omitted,cached),1)}
+        save(self.folder/'winners.json',old)
+        self.claim(self.local_day+'-2')
+        os.environ.update(BOOK=book,PULSE_M='synthetic-key' if book=='nike' else '',
+                          PULSE_BT='synthetic-key' if book=='tipsport' else '',
+                          PULSE_B='synthetic-key' if book=='fortuna' else '')
+        raw=[ga,gb,gc]
+        if book=='nike':
+            for n,g in enumerate(raw,1):
+                g.update(eventId=str(100+n),slug='/tipovanie/zapas/'+str(100+n))
+                m=g['markets'][0]
+                m['marketId']=str(1000+n)
+                for k,sel in enumerate(m['selections']):
+                    sel['selectionId']=m['marketId']+':'+str(k)
+        if book=='tipsport':
+            raw=[]
+            for n,i in enumerate((a,omitted,cached),1):
+                p=self.forecasts[i]
+                names=[' '.join(reversed(x.split())) for x in p['players']]
+                g=event(p['start'],self.now.isoformat(),home=names[0],away=names[1])
+                g.update(eventId=str(100+n),slug='/kurzy/zapas/stolni-tenis-a-b/'+str(100+n))
+                g['markets'][0]['selections'][0]['odds']=1.61
+                g['markets'][0]['selections'][1]['odds']=2.7
+                raw.append(g)
+        opener,_=self.fake_board(dict(events=raw,total=len(raw)))
+        self.stack.enter_context(patch.object(ttbt_tipsport,'board',ttbt_keys.board))
+        self.stack.enter_context(patch.object(ttbt_tipsport,'timestamp',return_value=self.now))
+        self.stack.enter_context(patch('ttbt_rich.timestamp',return_value=self.now))
+        def collect(elite,targets):
+            self.assertEqual(set(targets),{a,omitted})
+            with tempfile.TemporaryDirectory() as t:
+                pages=Path(t)
+                for name in ('day-1.html','event-23.html'):
+                    (pages/name).write_text('x')
+                os.utime(pages/'event-23.html',(self.now.timestamp(),)*2)
+                c=self.cards[a]
+                def parse(raw,key,start,observed,stats):
+                    return [SimpleNamespace(id=c[0],time=datetime.fromisoformat(c[1]),name_a=c[2],name_b=c[3],
+                                            score=None,points=(),margins=(),player_a_id=c[8],player_b_id=c[9],
+                                            observed=observed,source=c[11])]
+                with patch.object(live,'list_tournaments',lambda raw:{'23':datetime.fromisoformat(c[1])}), \
+                     patch.object(live,'parse_tournament',parse):
+                    live.ingest(elite,pages)
+        # Partial daily ingestion reobserves exactly one row. The other two
+        # old rows are still within 2h, but cannot obtain daily quotes/receipts.
+        collect(self.elite,{a:('23',self.now.date()),omitted:('23',self.now.date())})
+        prepare(self.elite,self.temp,self.now,self.now)
+        independent=self.elite/'independent'; independent.mkdir()
+        save(independent/'fixture.json',self.forecasts)
+        runpy.run_module('ttbt_run',run_name='__main__')
+        if book!='nike':
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_module('ttbt_'+book,run_name='__main__')
+            self.assertEqual(result.exception.code,0)
+        self.assertEqual(len(opener.calls),1)
+        self.assertEqual((self.temp/'spent').read_text(),f'{book} 1\n')
+        p=load(self.folder/'forecasts.json')
+        self.assertEqual(len(p[a]['quotes']),1)
+        self.assertEqual(p[omitted]['quotes'],[])
+        self.assertEqual(p[cached]['quotes'],[])
+        self.assertIn(omitted,load(self.elite/'official.json'))
+        self.assertEqual(issue(self.elite,self.temp,self.now),dict(official=1,priced=1))
+        self.assertEqual(set(load(self.folder/'daily150.json')[0]['picks']),{a})
+        locks=load(self.folder/'winners.json')
+        self.assertEqual(set(locks),{omitted,cached})    # no new one: `a` is a TOP pick
+        self.assertEqual(locks[omitted],old[omitted])
+        self.assertEqual(locks[cached],old[cached])
+        self.assertEqual(ttbt_winners.replay_receipts(self.elite,self.now),0)
+        self.assertEqual(load(self.folder/'winners.json'),locks)
+        if book=='fortuna':
+            for path in self.elite.glob('issues/*/*.json'):
+                for row in load(path)['board']:
+                    self.assertEqual(row['official']['official_event'],a)
+
+    def test_daily_nike_never_prices_a_match_missing_from_fresh_scope(self):
+        self.scoped_daily('nike')
+
+    def test_daily_tipsport_never_prices_a_match_missing_from_fresh_scope(self):
+        self.scoped_daily('tipsport')
+
+    def test_daily_fortuna_never_prices_a_match_missing_from_fresh_scope(self):
+        self.scoped_daily('fortuna')
+
     def test_hourly_nike_never_prices_a_match_missing_from_the_page(self):
         self.scoped_hourly('nike')
 

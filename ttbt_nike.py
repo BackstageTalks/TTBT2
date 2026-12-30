@@ -90,11 +90,15 @@ def pair(receipt,cards,predictions,now,review=False,validate=validate):
                 counts=dict(valid=len(valid),linked=len(linked),paired=len(board)),board=board)
 
 
-def record(root,receipt,now,review=False,other_issued=0):
+def record(root,receipt,now,review=False,other_issued=0,scope=None):
     predictions={}
     for path in (root/"independent").glob("*.json"):
         predictions.update(load(path))
     report=pair(receipt,load(root/"official.json"),predictions,now,review)
+    # Scope only after the full board identity match, preserving ambiguity checks.
+    if scope is not None:
+        report['board'] = {i:q for i,q in report['board'].items() if i in scope}
+        report['counts']['paired'] = len(report['board'])
     directory=root/"nike"
     directory.mkdir(exist_ok=True)
     prior=[load(path) for path in directory.glob("*.json")]
