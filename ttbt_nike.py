@@ -47,7 +47,7 @@ def validate(r,seen):
                 selections=[values[k][1] for k in ("HOME","AWAY")])
 
 
-def pair(receipt,cards,predictions,now,review=False,validate=validate):
+def pair(receipt,cards,predictions,now,review=False,validate=validate,scope=None,book="Niké SK",coverage_root=None):
     seen=parse_time(receipt["observed_utc"])
     if seen>now or (not review and now-seen>timedelta(minutes=10)):
         raise ValueError("unusable receipt time")
@@ -64,10 +64,6 @@ def pair(receipt,cards,predictions,now,review=False,validate=validate):
     unique=[q for q in valid if ids[q["event_id"]]==br[q["betradar_id"]]==1]
     fixtures=[[q["event_id"],"","",q["start"],*q["names"]] for q in unique]
     linked=link(cards,fixtures,seen)
-    # Names the official schedule does not know, so a different spelling is visible in the run log.
-    missing=[f"{q['start'][11:16]} {' - '.join(q['names'])}" for q in unique if q["event_id"] not in linked]
-    if missing:
-        print("Not in the official schedule:","; ".join(missing))
     uses=Counter(ref["official_event"] for ref in linked.values())
     board={}
     for q in unique:
@@ -86,6 +82,12 @@ def pair(receipt,cards,predictions,now,review=False,validate=validate):
         board[key]=dict(**q,ids=p["ids"],players=p["players"],reversed=rev,ordered_odds=odds,
                         probability_a=a,market_a=odds[1]/sum(odds),forecast_time=p["issued"],
                         selection=p["players"][side],selection_odds=odds[side],candidate=pick)
+    try:
+        from ttbt_counts import observe
+        observe(book, receipt["body"]["events"], seen, cards, fixtures, linked, scope,
+                sum(scope is None or i in scope for i in board), len(valid), len(valid)-len(unique), root=coverage_root)
+    except Exception:
+        pass
     return dict(observed=seen.isoformat(),paired_at=now.isoformat(),review=review,
                 counts=dict(valid=len(valid),linked=len(linked),paired=len(board)),board=board)
 

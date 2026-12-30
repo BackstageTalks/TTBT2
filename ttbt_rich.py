@@ -123,7 +123,7 @@ def quotes(root,now,receipt=None,fixtures=None,validate=None,book='Niké SK',sco
             p['quotes'].append(q)
     if receipt:
         extra = dict(validate=validate) if validate else {}
-        found = pair(receipt,cards,prior,now,**extra)
+        found = pair(receipt,cards,prior,now,scope=allowed,book=book,coverage_root=root,**extra)
         print(book,found['counts'])
         for i,q in found['board'].items():
             add(i,q['ids'],q['start'],q['ordered_odds'],book,q['observed'],q['source'])

@@ -44,6 +44,8 @@ class Tipsport(unittest.TestCase):
             save(root/'official.json',self.base.cards)
             data = dict(observed_utc=self.seen,body=dict(total=1,events=[self.r]))
             quotes(root,self.base.now,receipt=data,validate=validate,book=BOOK)
+            bucket = next(iter(load(root/"coverage.json").values()))
+            self.assertEqual(bucket["tipsport"]["paired"], 1)
             q = next(iter(load(root/NAME/'forecasts.json').values()))['quotes']
             self.assertEqual([(x['bookmaker'],x['odds']) for x in q],[(BOOK,[2.1,1.8])])
 
