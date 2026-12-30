@@ -80,7 +80,7 @@ def daily_slot(root,temp,env,now):
         with (temp/'spent').open('x') as spent:
             spent.write('fortuna 0\n')
         return True
-    return collect(elite,temp,env)
+    return collect(elite,temp,env,scope=fresh & set(proof['prior']))
 
 
 if __name__=='__main__':

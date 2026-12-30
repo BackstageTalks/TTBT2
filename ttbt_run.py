@@ -36,7 +36,7 @@ class RetryOnce:
             return self.client.open(request, timeout=timeout)
 
 
-def run(root, temp, slot, book="nike"):
+def run(root, temp, slot, book="nike", scope=None):
     now = timestamp().astimezone(TZ)
     follow = slot in {f"{now.date()}-follow-{i}" for i in range(4)}
     normal = {f"{now.date()}-{i}" for i in range(4 if now.hour>=16 else now.hour//6+1)}
@@ -84,8 +84,8 @@ def run(root, temp, slot, book="nike"):
         if code=="nike":
             receipt=load(path)
             result=ttbt_nike.record(roots["elite"],receipt,timestamp(),
-                                    other_issued=sum(count(r) for r in roots.values()))
-            capture_shadow(roots["elite"],failures,receipt=receipt)
+                                    other_issued=sum(count(r) for r in roots.values()),scope=scope)
+            capture_shadow(roots["elite"],failures,receipt=receipt,scope=scope)
             summary["nike"]={**result["counts"],"issued":len(result["picks"])}
             if not result["counts"]["paired"]:
                 failures.append("nike")
@@ -133,4 +133,14 @@ def run(root, temp, slot, book="nike"):
 
 
 if __name__ == "__main__":
-    run(Path("state"),Path("capture"),os.environ["SLOT"],os.environ["BOOK"])
+    root,temp = Path("state"),Path("capture")
+    slot,book = os.environ["SLOT"],os.environ["BOOK"]
+    scope = None
+    if book == 'nike' and '-follow-' not in slot:
+        from ttbt_issue_guard import daily_price_scope
+        scope = daily_price_scope(root/'elite',temp,timestamp())
+        if not scope:
+            with (temp/'spent').open('x') as spent:
+                spent.write('nike 0\n')
+            raise SystemExit(0)
+    run(root,temp,slot,book,scope=scope)

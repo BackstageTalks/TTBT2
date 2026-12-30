@@ -57,5 +57,11 @@ def collect(elite,temp,env,opener=None,scope=None):
 
 
 if __name__=='__main__':
-    Path('capture').mkdir(exist_ok=True)
-    raise SystemExit(0 if collect(Path('state/elite'),Path('capture'),os.environ) else 1)
+    from ttbt_issue_guard import daily_price_scope
+    elite,temp = Path('state/elite'),Path('capture')
+    scope = daily_price_scope(elite,temp,timestamp())
+    if not scope:
+        with (temp/'spent').open('x') as spent:
+            spent.write('tipsport 0\n')
+        raise SystemExit(0)
+    raise SystemExit(0 if collect(elite,temp,os.environ,scope=scope) else 1)

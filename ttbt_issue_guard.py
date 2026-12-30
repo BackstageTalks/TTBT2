@@ -36,6 +36,20 @@ def prepare(root,temp,now,refresh_started,scope=None,locks=None):
     return fresh
 
 
+def daily_price_scope(root,temp,now):
+    """Recheck the daily proof before each price projection after a partial refresh.
+
+    This is also the normal full-run scope. No omitted or stale official rows
+    are granted a quote which would later qualify for a receipt replay.
+    """
+    proof = load(temp/MARKER)
+    began,refresh_started = map(parse_time,(proof['began'],proof['refresh_started']))
+    if not proof['prior'] or not refresh_started<=began<=now or now-began>timedelta(minutes=12):
+        raise ValueError('missing or expired issuance proof')
+    forecasts,cards = load(root/NAME/'forecasts.json'),load(root/'official.json')
+    return fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started) & set(proof['prior'])
+
+
 def issue(root,temp,now,price_failed=False):
     """New TOP needs new successful quotes. LOCKS only need current official fixtures."""
     if not (temp/MARKER).exists():
