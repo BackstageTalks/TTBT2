@@ -50,10 +50,16 @@ jobs:
           hour=$((10#$(TZ=Europe/Bratislava date +%H)))
           full=$(TZ=Europe/Bratislava date +%F)-$((hour/6))
           if test "$hour" -lt 18 && ! test -e "claims/$full"; then
-            # The full run reads the same board, so this dispatch spends nothing itself.
-            env -u SPORT_DATA_TOKEN gh workflow run daily.yml -R "$GITHUB_REPOSITORY" --ref main -f book="${READ_BOOK:-auto}"
-            echo "Started missing full run $full"
-            exit 0
+            # The full run reads the same board, so its first start spends nothing here. Once it failed, prices are read
+            # by this run and the full one is tried again every two hours.
+            plan=$(env -u SPORT_DATA_TOKEN gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml/runs?branch=main&per_page=20" \
+                   | env -u SPORT_DATA_TOKEN -u GH_TOKEN python3 ../ttbt_full_run.py)
+            case "$plan" in start*)
+              env -u SPORT_DATA_TOKEN gh workflow run daily.yml -R "$GITHUB_REPOSITORY" --ref main -f book="${READ_BOOK:-auto}"
+              echo "Started missing full run $full";;
+            esac
+            case "$plan" in *read) ;; *) exit 0;; esac
+            echo "::warning::The full run $full is not complete, this read goes on without it" >&3
           fi
           slot=$(TZ=Europe/Bratislava date +%F-h%H%M)
           if test -e "claims/$slot"; then exit 0; fi
