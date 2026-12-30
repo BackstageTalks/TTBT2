@@ -17,14 +17,34 @@ def decide(runs,now):
     local = now.astimezone(LOCAL)
     slot = local.replace(hour=local.hour//6*6,minute=0,second=0,microsecond=0)
     when = lambda text:datetime.fromisoformat(text.replace('Z','+00:00'))
-    here = [r for r in runs if when(r['created_at'])>=slot]
-    if not here:
-        return True,False
-    if any(r['status']!='completed' for r in here):
-        return False,True
-    return now-max(when(r['updated_at']) for r in here)>=RETRY,True
+    if not isinstance(runs, list):
+        return False,False
+    failed = []
+    busy = False
+    try:
+        for r in runs:
+            created, updated = when(r['created_at']), when(r['updated_at'])
+            status, conclusion = r['status'], r['conclusion']
+            if not created <= updated <= now:
+                return False,False
+            if created < slot:
+                continue
+            if status == 'completed' and conclusion == 'failure':
+                failed.append(updated)
+            elif status in ('queued','in_progress','pending','waiting','requested') and conclusion is None:
+                busy = True
+            else:
+                return False,False
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return False,False
+    if not failed:
+        return not busy,False
+    return not busy and now-max(failed)>=RETRY,True
 
 
 if __name__=='__main__':
-    start,read = decide(json.load(sys.stdin)['workflow_runs'],datetime.now(timezone.utc))
+    try:
+        start,read = decide(json.load(sys.stdin)['workflow_runs'],datetime.now(timezone.utc))
+    except (ValueError, KeyError, TypeError):
+        sys.exit(1)
     print(('start ' if start else '')+('read' if read else ''))

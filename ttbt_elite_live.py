@@ -13,65 +13,155 @@ from ttbt import UTC, plain, player, parse_time, LAG
 from ttbt_official_elite import SOURCE, WARSAW, list_tournaments, parse_tournament
 
 
-def ingest(root, paths, *, require_fresh_since=None):
+QUARANTINE_FILE = "official-quarantine.json"
+QUARANTINE_REASONS = {"LISTING_CONFLICT", "MARGINS_CONFLICT", "POINTS_CONFLICT", "FINAL_CONFLICT"}
+
+
+def load_quarantine(root):
+    path = root/QUARANTINE_FILE
+    if not path.exists():
+        return {}
+    value = json.loads(path.read_bytes())
+    if (not isinstance(value,dict) or value.get("schema") != 1
+            or not isinstance(value.get("tournaments"),dict)):
+        raise ValueError("invalid official quarantine")
+    blocked = value["tournaments"]
+    if not all(isinstance(k,str) and k.isdigit() and isinstance(v,str) and v in QUARANTINE_REASONS
+               for k,v in blocked.items()):
+        raise ValueError("invalid official quarantine")
+    return blocked
+
+
+def ingest(root, paths, *, require_fresh_since=None, quarantine=None, fresh_if_quarantined_since=None):
+    """Strict importer; only the full daily entrypoint can isolate named source conflicts.
+
+    A quarantined tournament contributes no current observations, no scores and
+    no point/margin updates. Existing rows are preserved byte-for-value. Hourly
+    and settlement callers retain strict errors (quarantine defaults to None).
+    """
     dest = root/"official.json"
     old = json.loads(dest.read_bytes()) if dest.exists() else {}
     cards, dates = {}, {}
-    scores = {}
     margin_file=root/"margins.json"
     margins=json.loads(margin_file.read_bytes()) if margin_file.exists() else {}
     point_file = root/"points.json"
     points = json.loads(point_file.read_bytes()) if point_file.exists() else {}
     stats = Counter()
+    excluded = {}
+    verified = set()
+    blocked = load_quarantine(root) if quarantine is not None else None
+    old_finals = defaultdict(set)
+    if blocked:
+        # A later page that merely omits the prior conflicting final is not
+        # evidence that the conflict was repaired. Require all recorded final
+        # identities of held tournaments to reappear and validate.
+        for uid,row in old.items():
+            parts = uid.split(":")
+            if len(parts)==3 and parts[0]=="official-elite" and parts[1] in blocked and row[7]=="final":
+                old_finals[parts[1]].add(uid)
+        for uid in set(points)|set(margins):
+            parts = uid.split(":")
+            if len(parts)==3 and parts[0]=="official-elite" and parts[1] in blocked:
+                old_finals[parts[1]].add(uid)
+
+    def reject(key, reason, message):
+        if quarantine is None:
+            raise ValueError(message)
+        if key not in excluded:
+            excluded[key] = reason
+            quarantine[reason] += 1
+
     for path in paths.glob("day-*.html"):
         for key,start in list_tournaments(path.read_text(encoding="utf-8-sig")).items():
             if dates.setdefault(key,start)!=start:
-                raise ValueError("conflicting tournament start")
+                reject(key,"LISTING_CONFLICT","conflicting tournament start")
     for key,start in dates.items():
+        if key in excluded:
+            continue
         path = paths/f"event-{key}.html"
         if not path.exists():
             stats["missing"] += 1
             continue
         observed = dt.datetime.fromtimestamp(path.stat().st_mtime,UTC)
+        # Stage an entire tournament before committing ANY of its rows.
+        local_cards, local_points, local_margins = {}, {}, {}
         for c in parse_tournament(path.read_text(encoding="utf-8-sig"),key,start,observed,stats):
             row = [c.id,c.time.isoformat(),c.name_a,c.name_b,*(c.score or [None,None]),
                    "TT Elite Series","final" if c.score else "scheduled",
                    c.player_a_id,c.player_b_id,c.observed.isoformat(),c.source]
-            cards[c.id] = row
+            local_cards[c.id] = row
             if c.score:
-                scores[c.id] = list(c.points)
-                if margins.setdefault(c.id,list(c.margins))!=list(c.margins):
-                    raise ValueError("conflicting official point margins")
+                local_points[c.id] = list(c.points)
+                local_margins[c.id] = list(c.margins)
+        for uid,value in local_margins.items():
+            if uid in margins and margins[uid]!=value:
+                reject(key,"MARGINS_CONFLICT","conflicting official point margins")
+                break
+        if key in excluded:
+            continue
+        for uid,row in local_cards.items():
+            if uid in old and old[uid][7]=="final" and row[7]=="final":
+                # Names may reverse, but kickoff, ordered identities and score may not.
+                if old[uid][:2]+old[uid][4:10]!=row[:2]+row[4:10]:
+                    reject(key,"FINAL_CONFLICT","official result changed")
+                    break
+        if key in excluded:
+            continue
+        for uid,value in local_points.items():
+            if uid in points and points[uid]!=value:
+                reject(key,"POINTS_CONFLICT","conflicting official points")
+                break
+        if key in excluded:
+            continue
+        if blocked is not None and key in blocked and not old_finals[key] <= {uid for uid,row in local_cards.items() if row[7]=="final"}:
+            excluded[key] = blocked[key]
+            quarantine["PREVIOUS_UNRESOLVED"] += 1
+            continue
+        cards.update(local_cards)
+        if local_cards:
+            verified.add(key)
+        for uid,value in local_margins.items():
+            margins.setdefault(uid,value)
+        for uid,value in local_points.items():
+            points.setdefault(uid,value)
+    if quarantine:
+        # Partial validation may never convert a stale or empty board into a
+        # successful full-slot claim. No fresh survivor => no writes or Pulse.
+        if fresh_if_quarantined_since is None:
+            raise ValueError("missing quarantine freshness boundary")
+        require_fresh_since = max(require_fresh_since,fresh_if_quarantined_since) if require_fresh_since is not None else fresh_if_quarantined_since
     if not cards:
         if require_fresh_since is not None:
-            raise NoFreshSchedule("no fresh schedule after temporary refusal")
+            raise NoFreshSchedule("no fresh schedule after partial refresh")
         raise ValueError("no official cards")
-    for key,row in cards.items():
-        if key in old and old[key][7]=="final":
-            if row[7]!="final":
-                continue
-            # Players are identified by their IDs. The site sometimes swaps first name and surname.
-            if old[key][:2]+old[key][4:10]!=row[:2]+row[4:10]:
-                raise ValueError("official result changed")
-            continue
-        old[key] = row
-    for key,value in scores.items():
-        if points.setdefault(key,value)!=value:
-            raise ValueError("conflicting official points")
+    for uid,row in cards.items():
+        if uid not in old or old[uid][7]!="final":
+            old[uid] = row
     if require_fresh_since is not None:
-        # A partial network read can only unlock the pricing step for actual
-        # newly observed, still scheduled fixtures. The existing final-row
-        # guard above wins; absent/stale rows are never re-labelled as fresh.
+        # Only actual newly observed scheduled fixtures, never preserved finals,
+        # omitted/cached rows or quarantined tournament data, unlock pricing.
         checked = dt.datetime.now(UTC)
         fresh = any(old.get(uid) == row and row[7] == "scheduled"
                     and require_fresh_since <= parse_time(row[10]) <= checked
                     and checked+dt.timedelta(minutes=5) < parse_time(row[1]) <= checked+dt.timedelta(days=1)
                     for uid,row in cards.items())
         if not fresh:
-            raise NoFreshSchedule("no fresh schedule after temporary refusal")
+            raise NoFreshSchedule("no fresh schedule after partial refresh")
     margin_file.write_text(json.dumps(margins,sort_keys=True),encoding="utf8")
     point_file.write_text(json.dumps(points,sort_keys=True),encoding="utf8")
     dest.write_text(json.dumps(old,sort_keys=True,ensure_ascii=False),encoding="utf8")
+    if blocked is not None:
+        # Do not let a later hourly cache reuse a tournament we now know is
+        # conflicted. Release only after a successful validated daily reread.
+        previous = dict(blocked)
+        for key in verified:
+            blocked.pop(key,None)
+        blocked.update(excluded)
+        if blocked != previous:
+            path = root/QUARANTINE_FILE
+            pending = path.with_suffix(".tmp")
+            pending.write_text(json.dumps({"schema":1,"tournaments":blocked},sort_keys=True),encoding="utf8")
+            pending.replace(path)
     print("Official cards",len(old),"finals",sum(r[7]=="final" for r in old.values()),dict(stats))
     return old
 
@@ -86,6 +176,7 @@ def refresh(root,temp,now):
     from ttbt_settle_display import temporary_refusal
     from ttbt_settle_checked import failure_code
     counts = Counter()
+    quarantined = Counter()
     stage = "PLAN"
     attempted = None
 
@@ -95,7 +186,12 @@ def refresh(root,temp,now):
         try:
             os.write(3, (f"tt_daily_official status={status} stage={stage} reason={reason} "
                          f"requests={counts['requests']} listings={counts['listings']} "
-                         f"pages={counts['pages']}\n").encode("ascii"))
+                         f"pages={counts['pages']} quarantined={sum(quarantined.values())} "
+                         f"listing_conflict={quarantined['LISTING_CONFLICT']} "
+                         f"margins_conflict={quarantined['MARGINS_CONFLICT']} "
+                         f"points_conflict={quarantined['POINTS_CONFLICT']} "
+                         f"final_conflict={quarantined['FINAL_CONFLICT']} "
+                         f"previous_unresolved={quarantined['PREVIOUS_UNRESOLVED']}\n").encode("ascii"))
         except OSError:
             pass
 
@@ -175,7 +271,7 @@ def refresh(root,temp,now):
             diagnostic("FAILED",failure_code(exc))
             raise
         try:
-            ingest(root,temp,require_fresh_since=now)
+            ingest(root,temp,require_fresh_since=now,quarantine=quarantined,fresh_if_quarantined_since=now)
         except NoFreshSchedule:
             diagnostic("FAILED",failure_code(exc))
             raise exc
@@ -189,11 +285,17 @@ def refresh(root,temp,now):
         raise
     stage = "INGEST"
     try:
-        ingest(root,temp)
+        ingest(root,temp,quarantine=quarantined,fresh_if_quarantined_since=now)
+    except NoFreshSchedule:
+        diagnostic("FAILED","NO_FRESH_SCHEDULE")
+        raise
     except Exception as exc:
         diagnostic("FAILED",failure_code(exc))
         raise
-    diagnostic("COMPLETE","OK")
+    if quarantined:
+        diagnostic("PARTIAL","QUARANTINED_CONFLICT")
+    else:
+        diagnostic("COMPLETE","OK")
 
 
 def alias(name):

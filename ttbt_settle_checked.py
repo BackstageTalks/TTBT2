@@ -20,6 +20,12 @@ def failure_code(exc):
             "unexpected tournament": "SOURCE",
             "invalid private preview template": "TEMPLATE",
             "official result changed": "FINAL_CONFLICT",
+            "conflicting tournament start": "LISTING_CONFLICT",
+            "conflicting official point margins": "MARGINS_CONFLICT",
+            "conflicting official points": "POINTS_CONFLICT",
+            "no official cards": "NO_OFFICIAL_CARDS",
+            "invalid official quarantine": "QUARANTINE_INVALID",
+            "no fresh schedule after partial refresh": "NO_FRESH_SCHEDULE",
         }.get(str(exc), "VALIDATION")
     return "OTHER"
 

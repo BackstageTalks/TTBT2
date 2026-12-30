@@ -8,7 +8,7 @@ NOW = datetime(2026,12,30,7,15,tzinfo=timezone.utc)    # 8:15 in Bratislava, the
 
 def run(minutes,status='completed'):
     at = (NOW-timedelta(minutes=minutes)).isoformat().replace('+00:00','Z')
-    return dict(created_at=at,updated_at=at,status=status)
+    return dict(created_at=at,updated_at=at,status=status, conclusion='failure' if status=='completed' else None)
 
 
 class FullRun(unittest.TestCase):
@@ -25,6 +25,14 @@ class FullRun(unittest.TestCase):
     def test_running_one_is_not_started_twice(self):
         for status in ('queued','in_progress','pending'):
             self.assertEqual(decide([run(130),run(1,status)],NOW),(False,True))
+
+    def test_closed(self):
+        for status in ('queued','pending','in_progress'):
+            self.assertEqual(decide([run(5,status)],NOW),(False,False))
+        for bad in (None, {}, [None], [{}], [dict(run(5),conclusion=None)],
+                    [dict(run(5),created_at='bad')], [dict(run(5),conclusion='success')],
+                    [run(15),dict(run(5),conclusion='success')]):
+            self.assertEqual(decide(bad,NOW),(False,False))
 
     def test_workflow_asks_before_starting(self):
         text = Path('.github/workflows/hourly.yml').read_text()
