@@ -1,0 +1,58 @@
+name: Point coverage
+on:
+  push:
+    branches: [codex/tta-coverage-dec30]
+    paths: [.github/workflows/point-coverage.yml]
+permissions: {}
+jobs:
+  coverage:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Summarize public league coverage
+        env:
+          TTA: ${{ secrets.TTA }}
+        run: |
+          python -I -u - <<'PY'
+          import datetime as dt, json, os, re, time, urllib.request as web, urllib.error
+          class Direct(web.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          def read(path):
+              req=web.Request("https://api.tabletennisapi.com/v1/"+path,
+                  headers={"Authorization":"Bearer "+os.environ["TTA"].strip(),"Accept":"application/json"})
+              try:
+                  with web.build_opener(Direct).open(req,timeout=15) as r:
+                      return json.load(r)["data"]
+              except urllib.error.HTTPError as e:
+                  print("HTTP",e.code)
+                  if e.code in (403,404): return []
+                  raise SystemExit(1)
+              except Exception:
+                  raise SystemExit("Request failed") from None
+          usage=read("usage")
+          if not isinstance(usage,dict) or usage.get("plan","").lower() not in ("free","free key") or usage.get("limits",{}).get("per_day")!=50 or usage.get("calls_today",50)>30:
+              raise SystemExit("Free allowance not verified")
+          day=dt.datetime.now(dt.timezone.utc).date()-dt.timedelta(days=1)
+          print("Free verified",day)
+          for league in ("tt-elite-series","tt-cup","setka-cup"):
+              time.sleep(6.3)
+              games=read(f"matches?league={league}&date={day}&status=finished&has_points=true")
+              print(league,"first page",len(games))
+              for game in games[:2]:
+                  ident=game.get("id","")
+                  if not re.fullmatch("mt_[a-zA-Z0-9_-]+",ident): continue
+                  time.sleep(6.3)
+                  points=read(f"matches/{ident}/points")
+                  previous={}
+                  known=single=0
+                  for p in points:
+                      k=p["game"]
+                      x,y=previous.get(k,(0,0))
+                      a,b=p["a"],p["b"]
+                      previous[k]=(a,b)
+                      if (a-x,b-y) in ((1,0),(0,1)) and not p.get("joined_step"):
+                          single+=1
+                          known+=int(p.get("server") in ("a","b"))
+                  print(league,"rows single known",len(points),single,known)
+          PY
