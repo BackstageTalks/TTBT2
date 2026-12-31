@@ -25,6 +25,7 @@ from ttbt_keys import GAP, KEYS
 from ttbt_ledger import load
 from ttbt_pulse_daily import TZ, NoRedirect, choose_key, plan, read_body, timestamp, validated_shape
 from ttbt_pulsescore import moneyline, ufo
+from ttbt_top5 import betting_day
 
 BOOK = 'Fortuna SK'
 LEAGUES = {'czech': ('Czech Liga Pro', 'Czech Liga Pro - muži', 'czech liga pro'),
@@ -36,6 +37,7 @@ CUTOFF = dt.timedelta(minutes=2)        # as for every Fortuna pick
 CATCH_UP = 10                           # missing past days read in one run
 MONTH = LIMIT-100                       # API.SH credits left for other work
 RESERVE = 20                            # stop when the provider itself reports fewer
+DAY_LIMIT = 40                          # picks a day; the page takes 100 with TT Elite
 LATE = dt.timedelta(days=3)             # no result by then: the pick is void
 
 
@@ -100,9 +102,12 @@ def refresh(state, key, now, opener=None):
     opener = opener or build_opener(NoRedirect())
     folder, usage = state/'elite/apish/days', state/'elite/apish/state.json'
     book = load(usage)
-    month, today, left = now.strftime('%Y-%m'), now.date(), None
+    month, today = now.strftime('%Y-%m'), now.date()
+    left = book.get('left') if book.get('left_month') == month else None     # the balance is renewed every month
+    seen_path = state/'leagues/reads.json'
+    seen = load(seen_path) if seen_path.exists() else {}      # open past day: the day of its last read
     past = [ARCHIVE_END+dt.timedelta(days=i) for i in range(1, (today-ARCHIVE_END).days)]
-    todo = [d for d in past if not (folder/f'{d}.json.gz').exists()]
+    todo = [d for d in past if not (folder/f'{d}.json.gz').exists() and seen.get(str(d)) != str(today)]
     if now.hour < 4:    # yesterday's last matches may still be missing from its list
         todo = [d for d in todo if d < today-dt.timedelta(days=1)]
     for day in [*todo[-CATCH_UP:], *([today-dt.timedelta(days=1)] if now.hour < 4 else []), today]:
@@ -115,7 +120,7 @@ def refresh(state, key, now, opener=None):
         except Stop as error:
             return f'API.SH {error}'
         if left is not None:
-            book['left'] = left
+            book['left'], book['left_month'] = left, month
             usage.write_text(json.dumps(book))
         rows = []
         for event in events:
@@ -125,8 +130,15 @@ def refresh(state, key, now, opener=None):
                 continue
         whole = day < today-dt.timedelta(days=now.hour < 4)
         found = from_list(rows)
-        # A day without one of the leagues is used, but read again until three more days have passed.
-        whole = whole and (all(found.values()) or day < today-LATE)
+        # A day without one of the leagues, or with a match still open, is used but read again on each of the next three days.
+        still = any(r[5] in ('notstarted', 'inprogress', 'interrupted') and any(v[2] in r[4].casefold() for v in LEAGUES.values()) for r in rows)
+        if whole:
+            whole = all(found.values()) and not still or day < today-LATE
+            if whole:
+                seen.pop(str(day), None)
+            else:
+                seen[str(day)] = str(today)
+            seen_path.write_text(json.dumps(seen))
         pack(folder/f'{day}.json.gz' if whole else state/f'leagues/open-{day}.json.gz', rows)
         if whole:
             (state/f'leagues/open-{day}.json.gz').unlink(missing_ok=True)
@@ -252,6 +264,8 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp):
             continue
         # An issued event stays as it was, also when it moves. The same two players at the same hour are one match, also under a new ID.
         if 'fortuna:'+key in ledger or any(p['league'] == name and sorted(p['ids']) == sorted(people) and abs(parse_time(p['start'])-start) < HOUR for p in ledger.values()):
+            continue
+        if sum(betting_day(parse_time(p['start'])) == betting_day(start) for p in ledger.values()) >= DAY_LIMIT:
             continue
         p = probability(rule['weights'][code], form.features(start, *people))
         side = int(p < .5)

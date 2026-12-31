@@ -73,6 +73,11 @@ class Offer(unittest.TestCase):
         self.assertEqual(json.dumps(ledger), before)
         self.assertEqual(len(offer([event(3, start=NOW+dt.timedelta(hours=5))], ledger)), 2)      # they meet again later
 
+    def test_daily_limit(self):
+        with patch.object(L, 'DAY_LIMIT', 1):
+            ledger = offer([event()])
+            self.assertEqual(len(offer([event(2, start=NOW+dt.timedelta(hours=3))], ledger)), 1)
+
     def test_a_result_counts_an_hour_after_the_start(self):
         fresh = games(n=5, day=NOW-dt.timedelta(minutes=59, hours=4))
         form = L.rate(fresh, L.Players(fresh), NOW)
@@ -152,6 +157,35 @@ class Lists(unittest.TestCase):
         problem, asked, _, files = self.read(NOW, leagues=('TT Cup',))
         self.assertEqual((problem, len(asked), files), (None, 4, ['open-2030-05-07.json.gz', 'open-2030-05-08.json.gz', 'open-2030-05-09.json.gz', 'open-2030-05-10.json.gz']))
         self.assertFalse(L.complete((3, 0), [(11, -5), (11, 6), (11, 7)]))
+
+    def test_open_match_keeps_the_day_open_and_is_read_once_a_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state/'elite/apish/days').mkdir(parents=True)
+            (state/'leagues').mkdir()
+            (state/'elite/apish/state.json').write_text(json.dumps(dict(used={})))
+            asked, rows = [], [self.row(), self.row('TT Cup'), self.row('TT Cup', status='notstarted', sets=(0, 0), points=())]
+            def one(day, key, opener, fresh=False):
+                asked.append(day)
+                return rows, 500
+            with patch.object(L, 'day_list', one), patch.object(L, 'compact', lambda e: e), patch.object(L, 'ARCHIVE_END', NOW.date()-dt.timedelta(days=2)):
+                L.refresh(state, 'x', NOW, object())
+                L.refresh(state, 'x', NOW+dt.timedelta(hours=1), object())
+                self.assertEqual(asked, ['2030-05-09', '2030-05-10', '2030-05-10'])
+                rows.pop()
+                L.refresh(state, 'x', NOW+dt.timedelta(days=1), object())
+                self.assertEqual(asked[3:], ['2030-05-09', '2030-05-10', '2030-05-11'])
+            self.assertEqual(sorted(p.name for p in state.rglob('*.gz')), ['2030-05-09.json.gz', '2030-05-10.json.gz', 'open-2030-05-11.json.gz'])
+
+    def test_provider_balance_is_kept_for_the_month(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state/'elite/apish/days').mkdir(parents=True)
+            (state/'leagues').mkdir()
+            usage = state/'elite/apish/state.json'
+            usage.write_text(json.dumps(dict(used={}, left=20, left_month='2030-05')))
+            with patch.object(L, 'day_list', side_effect=AssertionError('no request')), patch.object(L, 'ARCHIVE_END', NOW.date()-dt.timedelta(days=1)):
+                self.assertEqual(L.refresh(state, 'x', NOW, object()), 'API.SH month limit')
 
     def test_provider_reserve_stops(self):
         self.assertEqual([self.read(NOW, left=20)[i] for i in (0, 2)], ['API.SH month limit', 1])
