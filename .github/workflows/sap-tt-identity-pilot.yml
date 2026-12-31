@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ttbt-fortuna-daily
+  group: sap-tt-account-isolated
   cancel-in-progress: false
 jobs:
   research:
@@ -54,14 +54,21 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/save-sap-tt-identity-pilot.sh reserve
+      - name: Revalidate private reservation ref
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-sap-tt-identity-pilot.sh verify
       - name: Isolated identity and detail proof
+        id: collect
         env:
           SAP_TTTBT: ${{ secrets.SAP_TTTBT }}
         run: |
           source scripts/quiet.sh
           python3 ttbt_sap_identity_pilot.py collect
       - name: Private evidence only
-        if: always() && steps.reservation.outcome == 'success'
+        if: always() && steps.reservation.outcome == 'success' && steps.collect.outcome != 'skipped'
         env:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
