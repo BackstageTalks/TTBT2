@@ -23,6 +23,8 @@ TTD = 'https://api.tt-lossbeater.com/v1/matches'
 NEAR = timedelta(minutes=20)       # a feed may move a start a little; a wider gap is not the same match
 WEB_AFTER = timedelta(minutes=60)  # from the start: by then the feed normally has the result
 TTD_DAYS = 2
+TTD_LIMIT = 90     # requests a UTC day of the plan's 100; the count is kept in the results file
+USAGE = '_usage'   # not a match: every reader takes only the ids of official cards
 MAX_BYTES = 5_000_000
 AGENT = 'BlinQ-TTBT/1.0'
 
@@ -105,13 +107,14 @@ def ttd_rows(payload):
     return rows
 
 
-def ttd_read(targets,cards,env,opener,pause):
-    """One request for a whole trading day, 06:00 to 06:00 UTC. One key, no retry."""
+def ttd_read(targets,cards,env,opener,pause,count=lambda:None):
+    """One request for a whole trading day, 06:00 to 06:00 UTC. One key, no retry. count() is called before each request."""
     days = sorted({(parse_time(cards[u][1])-timedelta(hours=6)).date() for u in targets},reverse=True)[:TTD_DAYS]
     rows = []
     for n,day in enumerate(days):
         if n:
             pause(1.5)
+        count()
         url = TTD+'?'+urlencode(dict(day=day.isoformat(),league='elite',status='finished',per_page=500))
         with opener.open(Request(url,headers={'X-API-Key':env['TTD'].strip(),'Accept':'application/json','User-Agent':AGENT}),timeout=20) as r:
             raw = r.read(MAX_BYTES+1)
@@ -146,9 +149,19 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
     data = load(elite)
     open_ = [u for u in targets if u not in data]
     healthy = True
+
+    def count():
+        day = now.date().isoformat()
+        used = data.get(USAGE,{})
+        calls = used['calls'] if used.get('day')==day else 0
+        if calls>=TTD_LIMIT:
+            raise ValueError('daily limit')
+        data[USAGE] = dict(day=day,calls=calls+1)
+        save(elite,data)
+
     if open_:
         try:
-            found = scores(ttd_read(open_,cards,env,opener or build_opener(NoRedirect()),pause),open_,cards)
+            found = scores(ttd_read(open_,cards,env,opener or build_opener(NoRedirect()),pause,count),open_,cards)
         except (HTTPException,OSError,OverflowError,ValueError,KeyError,TypeError,AttributeError,IndexError):
             healthy,found = False,{}
         for uid,score in found.items():

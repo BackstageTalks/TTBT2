@@ -84,6 +84,23 @@ class Feed(unittest.TestCase):
             self.assertEqual((data[c[0]]['score'],data[c[0]]['sources']),([3,1],['tabletennisdata']))
             self.assertEqual(self.run_feed(elite,lost,c),(data,True))
 
+    def test_requests_of_a_day_are_counted_before_the_call_and_capped(self):
+        c = card(1)
+        calls = []
+        class Down:
+            def open(self,request,timeout):
+                calls.append(1)
+                raise OSError
+        with tempfile.TemporaryDirectory() as d, patch.object(api,'TTD_LIMIT',2):
+            elite = Path(d)
+            for _ in range(4):
+                self.assertEqual(api.refresh(elite,[c[0]],{c[0]:c},NOW,ENV,Down(),lambda s:None),({},False))
+            self.assertEqual((len(calls),api.load(elite)[api.USAGE]),(2,dict(day=str(NOW.date()),calls=2)))
+            api.refresh(elite,[c[0]],{c[0]:c},NOW+timedelta(days=1),ENV,Down(),lambda s:None)
+            self.assertEqual(len(calls),3)
+            self.assertEqual(api.overlay({c[0]:c},api.load(elite),NOW),{c[0]:c})
+            self.assertEqual(api.conflicts(elite,{c[0]:c},NOW),[])
+
     def test_overlay_and_one_conflict_report(self):
         c = card(1)
         cards = {c[0]:c}
