@@ -27,13 +27,16 @@ jobs:
           source scripts/quiet.sh
           bash scripts/read-state.sh template
       - name: Settle open league picks
+        if: vars.TTBT_MOVIODDS == 'on'
         # Never holds back the TT Elite results below. No open pick, no request.
         env:
           MOV: ${{ secrets.MOV }}
+          TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
         run: |
           source scripts/quiet.sh
           timeout 90 python3 ttbt_moviodds.py || echo "::warning::League results of MoviOdds unavailable" >&3
       - name: Save league results and the request count
+        if: vars.TTBT_MOVIODDS == 'on'
         # Before the official scores: their failure must not lose a counted request.
         working-directory: state
         env:

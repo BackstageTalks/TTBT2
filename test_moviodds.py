@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import ttbt_leagues as L
 import ttbt_moviodds as M
 
 START = dt.datetime(2026, 1, 1, 12, tzinfo=dt.timezone.utc)
@@ -54,6 +55,30 @@ class Match(unittest.TestCase):
         self.assertIsNone(run(pick(fixture='71'), row()))
 
 
+    def test_two_people_behind_one_short_name(self):
+        other = row(200, home='Alois Testak', away='Cyril Treti', fixture_id='11')
+        self.assertIsNone(run(pick(), row(), other))
+        self.assertEqual(run(pick(), row(), dict(other, league='TT Cup')), [3, 1])
+
+    def test_no_invented_start(self):
+        p = pick()
+        run(p, row())
+        self.assertNotIn('result_start', p)
+        self.assertEqual((p['moviodds'], p['last_live']), ('9', row()['finished_at']))
+
+    def test_api_sh_waits_and_never_reuses_a_near_result(self):
+        def game(minutes):
+            return dict(czech=[(START+dt.timedelta(minutes=minutes), ('1', '2'), ('x', 'y'), (3, 1), ())])
+        for hours, on, score in ((1, False, [3, 1]), (1, True, None), (3, True, [3, 1])):
+            ledger = dict(a=pick())
+            L.settle(ledger, game(0), START+dt.timedelta(hours=hours), moviodds=on)
+            self.assertEqual(ledger['a']['score'], score)
+        ledger = dict(a=pick(score=[3, 1], moviodds='9'), b=pick(START+L.HOUR))
+        self.assertEqual(L.settle(ledger, game(35), START+dt.timedelta(hours=9), moviodds=True), 0)
+        L.settle(ledger, game(35), START+dt.timedelta(days=4), moviodds=True)
+        self.assertTrue(ledger['b']['excluded'])
+
+
 class Run(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -67,7 +92,9 @@ class Run(unittest.TestCase):
 
         def read(day, key):
             self.days.append(day)
+            self.assertEqual(self.usage()['calls'], self.before+len(self.days))     # saved before the request
             return dict(state=state, results=[row()])
+        self.before = (self.usage()['calls'] if (self.state/'leagues/moviodds.json').exists() and self.usage()['month'] == now.strftime('%Y-%m') else 0)-len(self.days)
         code = M.main(self.state, 'k', read, lambda: now)
         return code, json.loads((self.state/'leagues/ledger.json').read_text())
 
@@ -111,6 +138,7 @@ class Run(unittest.TestCase):
 
     def test_count_is_saved_before_the_official_scores(self):
         text = Path('.github/workflows/settle.yml').read_text(encoding='utf8')
+        self.assertEqual(text.count("if: vars.TTBT_MOVIODDS == 'on'"), 2)
         steps = [text.index(x) for x in ('python3 ttbt_moviodds.py', 'git add leagues/ledger.json leagues/moviodds.json',
                                          'python3 ttbt_settle_checked.py')]
         self.assertEqual(steps, sorted(steps))

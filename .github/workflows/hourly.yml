@@ -83,6 +83,7 @@ jobs:
           PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
           READ: ${{ inputs.book }}
           ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
+          TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
         run: |
           source scripts/quiet.sh
           mkdir capture

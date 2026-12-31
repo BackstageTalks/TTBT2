@@ -41,6 +41,7 @@ MONTH = LIMIT-100                       # API.SH credits left for other work
 RESERVE = 20                            # stop when the provider itself reports fewer
 DAY_LIMIT = 40                          # picks a day; the page takes 100 with TT Elite
 LATE = dt.timedelta(days=3)             # no result by then: the pick is void
+FIRST = dt.timedelta(hours=3)           # with MoviOdds on, API.SH decides only picks still open this long after the start
 
 
 CANDIDATES = {'setka': ('Setka Cup', 'Setka Cup - muži', 'Setka Cup Ukraine')}
@@ -493,7 +494,7 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, cat
     return new
 
 
-def settle(ledger, results, now, catalog=LEAGUES, state=None):
+def settle(ledger, results, now, catalog=LEAGUES, state=None, moviodds=False):
     done, fixtures = 0, {}
     for p in ledger.values():
         if p['score'] is not None or p.get('excluded'):
@@ -501,11 +502,16 @@ def settle(ledger, results, now, catalog=LEAGUES, state=None):
         start, code = parse_time(p['start']), next((k for k, v in catalog.items() if v[0] == p['league']), None)
         if code is None or code not in results:
             continue
-        if now < start+HOUR/3:
+        if now < start+HOUR/3 or moviodds and not p.get('fixture') and now < start+FIRST:
             continue
         # One result belongs to one pick: the nearest of these two players, and only once.
         meetings = [q for q in ledger.values() if q is not p and q['league'] == p['league'] and set(q['ids']) == set(p['ids'])]
         used = {q.get('result_start') for q in meetings}
+        # MoviOdds knows no start: near its result the owner of an API.SH row cannot be told, the pick stays open.
+        if any(q.get('moviodds') and abs(parse_time(q['start'])-start) <= 2*HOUR for q in meetings):
+            if now > start+LATE:
+                p['excluded'] = True
+            continue
         found = [(abs(r[0]-start), r) for r in results[code] if abs(r[0]-start) <= HOUR and set(r[1]) == set(p['ids'])
                  and r[0] <= now and r[0].isoformat() not in used and all(abs(r[0]-start) < abs(r[0]-parse_time(q['start'])) for q in meetings)]
         if p.get('fixture'):
@@ -726,7 +732,7 @@ def main(env=os.environ, state=Path('state')):
         problems.append(problem)
     results = history(state, relevant)
     identities = []
-    audit['settled'] = settle(ledger, results, timestamp(), catalog, state)
+    audit['settled'] = settle(ledger, results, timestamp(), catalog, state, env.get('TTBT_MOVIODDS') == 'on')
     if code and not problem:
         try:
             rule = active[code]

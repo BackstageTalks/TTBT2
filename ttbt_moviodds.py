@@ -1,8 +1,9 @@
-"""Results of open league picks from moviodds.com, for matches the API.SH day list misses or brings late.
+"""Results of open league picks from moviodds.com, the first source; API.SH decides only what is still open later.
 
 One request reads one UTC day of all leagues; without an open pick that should be over there is no request.
 The feed has no start time, so a match is accepted only by league, both players, valid sets and the time it was
 last seen live, and only when exactly one match fits. Everything else stays open for API.SH. Results only, no prices.
+Off unless TTBT_MOVIODDS is `on`; then ttbt_leagues.settle also waits for this source first.
 """
 import datetime as dt
 import json
@@ -68,9 +69,14 @@ def match(pick, found, now):
             fits.append((row, ways))
     if len(fits) != 1 or len(fits[0][1]) != 1:
         return None
+    # Two people of the league behind one short name: the short name proves nothing.
+    people = {tokens(r[side]) for r in found if r.get('league') == pick['league'] for side in ('home', 'away')
+              if isinstance(r.get(side), str)}
+    if any(len({frozenset(full) for full in people if same(name, full)}) != 1 for name in names):
+        return None
     row, ((first, second),) = fits[0]
     score = sets(row)
-    return score and ([score[first], score[second]], str(row['fixture_id']))
+    return score and ([score[first], score[second]], str(row['fixture_id']), row['finished_at'])
 
 
 def settle(ledger, found, now, read=None):
@@ -82,7 +88,8 @@ def settle(ledger, found, now, read=None):
     for pick, result in results:
         # One match belongs to one pick.
         if result and ids.count(result[1]) == 1 and result[1] not in used:
-            pick.update(score=result[0], settled=now.isoformat(), result_start=pick['start'], moviodds=result[1])
+            # The feed knows no start, so `result_start` is not written; the last time seen live is kept instead.
+            pick.update(score=result[0], settled=now.isoformat(), moviodds=result[1], last_live=result[2])
             done += 1
     return done
 
@@ -102,11 +109,15 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     old = load(usage) if usage.exists() else {}
     calls = old['calls'] if old.get('month') == month else 0
     found, failed = [], False
+
+    def count(**more):
+        usage.write_text(json.dumps(dict(month=month, calls=calls, checked=now.isoformat(), waiting=len(waiting), **more)), encoding='utf8')
     for day in days:
         if calls >= LIMIT:
             failed = True
             break
         calls += 1
+        count(settled=0, failed=True)       # counted before the request, also when this process is stopped
         report = read(day, key)
         if report['state'] != 'complete':
             failed = True
@@ -116,10 +127,9 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     done = 0 if failed else settle(ledger, found, now, days)
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
-    usage.write_text(json.dumps(dict(month=month, calls=calls, checked=now.isoformat(), waiting=len(waiting),
-                                     settled=done, failed=failed)), encoding='utf8')
+    count(settled=done, failed=failed)
     return int(failed)
 
 
 if __name__ == '__main__':
-    raise SystemExit(main(key=os.environ.get('MOV')))
+    raise SystemExit(main(key=os.environ.get('MOV')) if os.environ.get('TTBT_MOVIODDS') == 'on' else 0)
