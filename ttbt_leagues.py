@@ -8,6 +8,7 @@ Private files: leagues/ledger.json (issued picks are never changed, only settled
 import csv
 import datetime as dt
 import gzip
+import hashlib
 import heapq
 import json
 import math
@@ -61,7 +62,13 @@ def registry(model, ledger):
                         a.casefold() == b.casefold() for old in catalog.values() for a, b in zip(fields, old)):
                     raise ValueError
                 catalog[code] = fields
-            legacy = code in LEAGUES and code not in entries and code in model.get('weights', {})
+            legacy = code in LEAGUES and code not in entries
+            if legacy and (not isinstance(model.get('weights'), dict) or code not in model['weights']):
+                errors.append(f'missing weights for {code}')
+                continue
+            if not legacy and code in LEAGUES and 'mode' not in item:
+                errors.append(f'missing mode for {code}')
+                continue
             mode = 'on' if legacy else item.get('mode', 'off')
             if mode == 'off':
                 continue
@@ -327,7 +334,7 @@ def probability(weights, features):
 
 # ---- offer and settlement ----
 
-def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, catalog=LEAGUES, audit=None, peers=(), elite=None):
+def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, catalog=LEAGUES, audit=None, elite=None):
     """Add new picks. An issued pick is never replaced, also when the board repeats or moves the match."""
     name, board_name, api = catalog[code]
     audit = Counter() if audit is None else audit
@@ -369,9 +376,7 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, cat
         day = betting_day(start)
         issued = [p for p in ledger.values() if bool(p.get('shadow')) == shadow and betting_day(parse_time(p['start'])) == day]
         capacity = DAY_LIMIT if shadow else min(DAY_LIMIT, 100-(elite or {}).get(day, 0))
-        share, remainder = divmod(capacity, len(peers) or 1)
-        quota = share + int(bool(peers) and peers.index(code) < remainder)
-        if len(issued) >= capacity or sum(p['league'] == name for p in issued) >= quota:
+        if len(issued) >= capacity:
             audit['limit'] += 1
             continue
         p = probability(rule['weights'][code], form.features(start, *people))
@@ -511,6 +516,8 @@ def forecast_study(records, code, rule, catalog, games, rows, observed, clock):
         if start+HOUR <= observed and all(ids) and ids[0] != ids[1]:
             form.add(start, *ids, sets, points)
     audit = Counter()
+    weights = rule['weights'][code]
+    version = hashlib.sha256(json.dumps(weights, separators=(',', ':')).encode()).hexdigest()
     pairs = {(parse_time(p['start']), frozenset(p['ids'])) for p in records.values()}
     for key, (start, ids, row) in sorted(study_events(rows, api).items(), key=lambda item: item[1][0]):
         pair = start, frozenset(ids)
@@ -519,7 +526,8 @@ def forecast_study(records, code, rule, catalog, games, rows, observed, clock):
         audit['scheduled'] += 1
         if key in records or pair in pairs or min(form.games[i] for i in ids) < rule['games']:
             continue
-        prob = probability(rule['weights'][code], form.features(start, *ids))
+        features = list(form.features(start, *ids))
+        prob = probability(weights, features)
         issued = clock()
         if start <= issued+CUTOFF or issued < observed:
             continue
@@ -527,6 +535,7 @@ def forecast_study(records, code, rule, catalog, games, rows, observed, clock):
         # Calibration sample includes below-threshold matches. Never a betting pick.
         records[key] = dict(code=code, api=api, ids=ids, start=start.isoformat(), issued=issued.isoformat(),
                             side=int(prob < .5), probability=round(confidence, 6), score=None,
+                            features=features, weights_version=version,
                             qualified=confidence >= rule['probability'])
         pairs.add(pair)
         audit['frozen'] += 1
@@ -571,18 +580,27 @@ def run_studies(state, catalog, studies, observed, problems):
         problems.append(f'study {type(error).__name__}')
 
 
+def record_run(folder, now, code, active, audit, problems):
+    with (folder/'runs.jsonl').open('a', encoding='utf8') as log:
+        print(json.dumps(dict(time=now.isoformat(), code=code, mode=active[code]['mode'] if code else 'off',
+                              counts=audit, errors=problems)), file=log)
+    print(problems or 'ok')
+    return int(bool(problems))
+
+
 def main(env=os.environ, state=Path('state')):
     """0 when everything was read. Results are saved and settled also when one of the two sources fails."""
     Path('capture/spent').write_text('fortuna 0\n')      # board() counts before each request
     folder = state/'leagues'
+    folder.mkdir(parents=True, exist_ok=True)
     path = folder/'ledger.json'
     ledger = load(path) if path.exists() else {}
     try:
-        model = load(folder/'model.json') if (folder/'model.json').exists() else {}
+        model = load(folder/'model.json')
         if not isinstance(model, dict):
             raise ValueError
         catalog, active, problems = registry(model, ledger)
-    except (ValueError, TypeError):
+    except (OSError, ValueError, TypeError):
         catalog, active, problems = registry({}, ledger)
         problems.append('unreadable configuration')
     now = timestamp()
@@ -601,7 +619,7 @@ def main(env=os.environ, state=Path('state')):
         run_studies(state, catalog, {}, now, problems)
         if studies:
             problems.append('missing live day feed')
-        return int(bool(problems))
+        return record_run(folder, now, code, active, audit, problems)
     relevant = {k: v for k, v in catalog.items() if k in active or any(
         p['league'] == v[0] and p['score'] is None and not p.get('excluded') for p in ledger.values())}
     try:
@@ -622,13 +640,12 @@ def main(env=os.environ, state=Path('state')):
             else:
                 events, seen = board(env, code, catalog=catalog)
                 players = Players(results[code])
-                peers = [k for k in active if active[k]['mode'] == rule['mode']]
                 elite = Counter()
                 if (state/'TTBT.json').exists():
                     daily = load(state/'TTBT.json')['daily150']
                     elite.update(betting_day(parse_time(p['start'])) for p in (daily.get('all') or daily['5'])['items'])
                 issue(ledger, code, events, seen, rate(results[code], players, seen), players, rule,
-                      catalog=catalog, peers=peers, audit=audit, elite=elite)
+                      catalog=catalog, audit=audit, elite=elite)
         except Exception as error:
             problems.append(f'board {type(error).__name__}')
     path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
@@ -649,10 +666,7 @@ def main(env=os.environ, state=Path('state')):
         check.write_text(json.dumps(dict(day=str(previous), zero=empty)))
         if empty:
             Path('capture/league-zero').touch()
-    with (folder/'runs.jsonl').open('a', encoding='utf8') as log:
-        print(json.dumps(dict(time=now.isoformat(), code=code, mode=active[code]['mode'] if code else 'off', counts=audit, errors=problems)), file=log)
-    print(problems or 'ok')
-    return 1 if problems else 0
+    return record_run(folder, now, code, active, audit, problems)
 
 
 if __name__ == '__main__':

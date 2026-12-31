@@ -1,4 +1,5 @@
 """Invented players only; no provider data and no requests."""
+import contextlib
 import datetime as dt
 import gzip
 import io
@@ -238,7 +239,7 @@ class Board(unittest.TestCase):
         (state/'leagues').mkdir(parents=True)
         (state/'leagues/model.json').write_text(json.dumps(RULE))
         with patch.object(L, 'refresh', return_value='API.SH HTTP 500'), patch.object(L, 'history', return_value=dict(czech=[], ttcup=[])), \
-                patch.object(L, 'board', side_effect=AssertionError('no request')), patch('builtins.print'):
+                patch.object(L, 'board', side_effect=AssertionError('no request')), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(L.main(dict(self.env, ASH_L='x'), state), 1)
         self.assertEqual((Path('capture/spent').read_text(), (state/'leagues/ledger.json').read_text()), ('fortuna 0\n', '{}'))
 
@@ -341,25 +342,49 @@ class Registry(unittest.TestCase):
         rows = [Lists().row('TT Cup'), Lists().row('Setka Cup Ukraine', points=[('x', 1)]), []]
         self.assertEqual(len(L.from_list(rows, {**L.LEAGUES, **L.CANDIDATES})['ttcup']), 1)
 
-    def test_fair_share_and_elite_capacity(self):
+    def test_shared_daily_limit_and_elite_capacity(self):
         players = L.Players(games())
-        for size in (2, 3, 4):
-            peers = ['czech', 'ttcup', 'setka', 'extra'][:size]
+        for code in L.LEAGUES:
             for capacity in (L.DAY_LIMIT, 6, 0):
-                ledger = {}
-                quota = -(-capacity // size)
-                for i in range(quota):
-                    ledger[str(i)] = dict(start=NOW.isoformat(), ids=['x', str(i)], league='Czech Liga Pro')
+                ledger = {str(i): dict(start=NOW.isoformat(), ids=['x', str(i)], league=L.LEAGUES[code][0])
+                          for i in range(max(0, capacity-1))}
                 audit = L.Counter()
-                L.issue(ledger, 'czech', [event()], NOW, L.rate(games(), players, NOW), players, RULE,
-                        lambda: NOW, peers=peers, audit=audit, elite={L.betting_day(NOW): 100-capacity})
-                self.assertEqual(audit['limit'], 1)
-                if capacity:
-                    L.issue(ledger, 'ttcup', [event(league=L.LEAGUES['ttcup'][1])], NOW,
-                            L.rate(games(), players, NOW), players, RULE, lambda: NOW, peers=peers,
-                            audit=audit, elite={L.betting_day(NOW): 100-capacity})
-                    self.assertEqual(audit['issued'], 1)
+                for n in (1, 2):
+                    row = event(n, league=L.LEAGUES[code][1], start=NOW+n*L.HOUR)
+                    L.issue(ledger, code, [row], NOW, L.rate(games(), players, NOW), players, RULE,
+                            lambda: NOW, audit=audit, elite={L.betting_day(NOW): 100-capacity})
+                self.assertEqual(len(ledger), capacity)
+                self.assertEqual(audit['issued'], int(capacity > 0))
+                self.assertEqual(audit['limit'], 2-int(capacity > 0))
 
+    def test_config_outage_and_explicit_off_with_and_without_pending(self):
+        off = dict(leagues={k: dict(mode='off') for k in L.LEAGUES})
+        for config in (None, '', '{}', '{"leagues":{"czech":{}}}', json.dumps(dict(RULE, weights={})),
+                       *[json.dumps(dict(RULE, weights={k: RULE['weights'][k]})) for k in L.LEAGUES],
+                       json.dumps(off)):
+            for pending in (False, True):
+                with self.subTest(config=config, pending=pending), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    (root/'capture').mkdir()
+                    folder = root/'leagues'
+                    folder.mkdir()
+                    if config is not None:
+                        (folder/'model.json').write_text(config)
+                    if pending:
+                        (folder/'ledger.json').write_text(json.dumps(offer([event()])))
+                    results = {'czech': games(n=1, day=NOW+dt.timedelta(minutes=40)), 'ttcup': games()}
+                    failed = config != json.dumps(off)
+                    with patch.object(L, 'timestamp', return_value=NOW+2*L.HOUR), patch.object(
+                            L, 'refresh', return_value=None), patch.object(L, 'history', return_value=results), patch.object(
+                            L, 'board', return_value=([], NOW)) as board, contextlib.redirect_stdout(io.StringIO()), contextlib.chdir(root):
+                        self.assertEqual(L.main({}, root), int(failed))
+                    run = json.loads((folder/'runs.jsonl').read_text())
+                    self.assertEqual(bool(run['errors']), failed)
+                    if pending:
+                        pick, = L.load(folder/'ledger.json').values()
+                        self.assertEqual(pick['score'], [3, 0])
+                    if not failed or config in (None, '', '{}'):
+                        board.assert_not_called()
 
 
 class ModelOnly(unittest.TestCase):
@@ -388,6 +413,15 @@ class ModelOnly(unittest.TestCase):
         self.assertEqual(frozen, json.dumps(records))
         pick = records['1']
         self.assertNotIn('price', pick)
+        self.assertEqual(len(pick['features']), 5)
+        self.assertEqual(len(pick['weights_version']), 64)
+        self.assertEqual(pick['probability'], round(L.probability(self.rule['weights'], pick['features']), 6))
+        self.active['setka']['weights']['setka'] = [0]*5
+        fresh = {}
+        self.predict(fresh, [self.row])
+        self.assertNotEqual(fresh['1']['weights_version'], pick['weights_version'])
+        self.predict(records, [self.row])
+        self.assertEqual(json.dumps(records), frozen)
         final = Lists().row(self.row[4])
         final[1] = self.row[1]
         with patch.object(L, 'study_day', return_value=[final]):
@@ -424,7 +458,7 @@ class ModelOnly(unittest.TestCase):
                 with patch.object(L, 'timestamp', return_value=NOW), patch.object(
                         L, 'history', return_value={k: games(day=NOW-7*L.HOUR) for k in self.catalog}), patch.object(
                         L, 'refresh', return_value=None) as refresh, patch.object(
-                        L, 'board', return_value=([], NOW)) as board, patch('builtins.print'):
+                        L, 'board', return_value=([], NOW)) as board, contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(L.main({}, root), 0)
                     refresh.assert_called_once()
                     self.assertEqual(set(refresh.call_args.kwargs['catalog']), set(L.LEAGUES))
@@ -433,7 +467,7 @@ class ModelOnly(unittest.TestCase):
                     self.assertTrue(L.load(folder/'model-shadow.json'))
                     self.assertEqual(L.rows(root), [])
                     (folder/'model.json').write_text('{}')
-                    self.assertEqual(L.main({}, root), 0)
+                    self.assertEqual(L.main({}, root), 1)
                     refresh.assert_called_once()
                     board.assert_called_once()
                     self.assertEqual(L.rows(root), [])

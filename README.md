@@ -114,10 +114,12 @@ TT Elite, its models, TOP and LOCKS are not touched; on the page the new picks f
 The private model may add an ordered list of codes in `order` and overrides in `leagues`, keyed by code.
 Each entry needs `mode` (off by default, shadow or on), `probability`, `price`, `games` and a five-element
 `weights` array. The original pair alone retain their old top-level settings when no override exists.
+Each requires valid weights or an explicit off entry. Missing configuration is logged as a failed
+run even with no open picks. Settlement still processes outstanding picks.
 Setka Cup (`setka`) has a built-in identity only. Other codes need unique `name`, `fortuna` and exact
 `api` labels and verified best-of-five results. Verify reader support before public activation.
 Active codes follow the configured order, then insertion order, indexed by Bratislava hour modulo count.
-Each mode splits its daily allowance among its participants. Live rows also respect current Elite occupancy.
+Each mode pools its daily allowance without league sublimits. Live rows also respect current Elite occupancy.
 Later Elite additions keep display priority. Shadow rows stay marked for life and never enter TTBT.json.
 Removing an entry stops new issuance. Pending picks retain their result mapping.
 Private `leagues/runs.jsonl` records first rejection per event and settlement counts across leagues.
@@ -131,3 +133,6 @@ Existing records are settled from local files even after the study is disabled. 
 its health counts in `leagues/model-health.json` are web data. Qualified forecasts are not bets and
 cannot measure ROI. The ordinary priced shadow consumes a board turn and needs a separate budget review.
 A model-only entry cannot switch directly to public mode.
+
+Each new private model-only forecast freezes the five Form features in player order and a
+weights_version (SHA-256 of the compact JSON weights array). Settlement never recomputes these fields.
