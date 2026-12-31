@@ -92,6 +92,15 @@ class Run(unittest.TestCase):
             M.main(self.state, 'k', lambda day, key: next(answers), lambda: late+dt.timedelta(hours=1))
             self.assertEqual(json.loads((self.state/'leagues/ledger.json').read_text())['a']['score'], score)
 
+    def test_a_pick_waits_when_its_day_is_beyond_the_two_requests(self):
+        late, now = dt.datetime(2026, 1, 1, 23, 40, tzinfo=dt.timezone.utc), dt.datetime(2026, 1, 3, 13, tzinfo=dt.timezone.utc)
+        noon = now-dt.timedelta(hours=1)
+        found = [row(finished_at='2026-01-02T00:05:00+00:00'), row(finished_at=(noon+dt.timedelta(minutes=20)).isoformat(), fixture_id='10')]
+        (self.state/'leagues/ledger.json').write_text(json.dumps(dict(a=pick(late), b=pick(noon))))
+        M.main(self.state, 'k', lambda day, key: self.days.append(day) or dict(state='complete', results=found if day == '2026-01-03' else []), lambda: now)
+        ledger = json.loads((self.state/'leagues/ledger.json').read_text())
+        self.assertEqual((self.days, ledger['a']['score'], ledger['b']['score']), (['2026-01-03', '2026-01-02'], None, [3, 1]))
+
     def test_count_is_saved_before_the_official_scores(self):
         text = Path('.github/workflows/settle.yml').read_text(encoding='utf8')
         steps = [text.index(x) for x in ('python3 ttbt_moviodds.py', 'git add leagues/ledger.json leagues/moviodds.json',

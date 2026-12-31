@@ -41,6 +41,12 @@ def open_picks(ledger, now):
             and OVER <= now-parse_time(p['start']) <= LATE]
 
 
+def dates(pick, now):
+    """UTC days in which this match may have ended so far."""
+    ends = [parse_time(pick['start'])+d for d in WINDOW]
+    return {end.date().isoformat() for end in ends if end <= now}
+
+
 def match(pick, found, now):
     start, names, fits = parse_time(pick['start']), [tokens(n) for n in pick['players']], []
     for row in found:
@@ -62,9 +68,10 @@ def match(pick, found, now):
     return score and ([score[first], score[second]], str(row['fixture_id']))
 
 
-def settle(ledger, found, now):
+def settle(ledger, found, now, read=None):
+    """`read`: the days fetched completely; a pick that needs another day waits."""
     done, used = 0, {p.get('moviodds') for p in ledger.values()}-{None}
-    results = [(p, match(p, found, now)) for p in open_picks(ledger, now)]
+    results = [(p, match(p, found, now)) for p in open_picks(ledger, now) if read is None or dates(p, now) <= set(read)]
     ids = [r[1] for _, r in results if r]
     for pick, result in results:
         # One match belongs to one pick.
@@ -82,8 +89,7 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     ledger, now = load(path), clock()
     waiting = open_picks(ledger, now)
     # A match just before midnight UTC may end on the next day. Two newest days are enough for one run.
-    days = sorted({(parse_time(p['start'])+d).date().isoformat() for p in waiting for d in WINDOW
-                   if parse_time(p['start'])+d <= now}, reverse=True)[:2]
+    days = sorted({day for p in waiting for day in dates(p, now)}, reverse=True)[:2]
     if not days:
         return 0
     month = now.strftime('%Y-%m')
@@ -101,7 +107,7 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
             break
         found += report['results']
     # An unread day could hold a second match of the two players, so nothing is settled from a part.
-    done = 0 if failed else settle(ledger, found, clock())
+    done = 0 if failed else settle(ledger, found, now, days)
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     usage.write_text(json.dumps(dict(month=month, calls=calls, checked=now.isoformat(), waiting=len(waiting),
