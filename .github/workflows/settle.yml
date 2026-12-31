@@ -33,6 +33,20 @@ jobs:
         run: |
           source scripts/quiet.sh
           timeout 90 python3 ttbt_moviodds.py || echo "::warning::League results of MoviOdds unavailable" >&3
+      - name: Save league results and the request count
+        # Before the official scores: their failure must not lose a counted request.
+        working-directory: state
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source ../scripts/quiet.sh
+          test -f leagues/moviodds.json || exit 0
+          git add leagues/ledger.json leagues/moviodds.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Settle open league picks"
+            bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          fi
       - name: Check official score
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
@@ -50,7 +64,6 @@ jobs:
           set -eu
           git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
           if test -f elite/api-results.json; then git add elite/api-results.json; fi
-          for f in leagues/ledger.json leagues/moviodds.json; do if test -f "$f"; then git add "$f"; fi; done
           if test -f elite/elite-rich-v3-01/winners.json; then git add elite/elite-rich-v3-01/winners.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Refresh verified TT results"

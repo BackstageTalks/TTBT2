@@ -36,7 +36,8 @@ def sets(row):
 
 
 def open_picks(ledger, now):
-    return [p for p in ledger.values() if p['score'] is None and not p.get('excluded')
+    # A pick bound to one API.SH event (ambiguous name) needs that event; a name alone proves nothing there.
+    return [p for p in ledger.values() if p['score'] is None and not p.get('excluded') and not p.get('fixture')
             and OVER <= now-parse_time(p['start']) <= LATE]
 
 
@@ -99,7 +100,8 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
             failed = True
             break
         found += report['results']
-    done = settle(ledger, found, clock())
+    # An unread day could hold a second match of the two players, so nothing is settled from a part.
+    done = 0 if failed else settle(ledger, found, clock())
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     usage.write_text(json.dumps(dict(month=month, calls=calls, checked=now.isoformat(), waiting=len(waiting),

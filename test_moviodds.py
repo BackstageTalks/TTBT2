@@ -47,6 +47,7 @@ class Match(unittest.TestCase):
         self.assertEqual(M.settle(ledger, [row()], NOW), 0)
         self.assertEqual(ledger['a']['score'], [0, 3])
         self.assertIsNone(run(pick(excluded=True), row()))
+        self.assertIsNone(run(pick(fixture='71'), row()))
 
 
 class Run(unittest.TestCase):
@@ -81,6 +82,21 @@ class Run(unittest.TestCase):
         self.assertEqual(self.usage()['calls'], 2)
         self.main(pick(dt.datetime(2026, 1, 31, 23, 40, tzinfo=dt.timezone.utc)), now=dt.datetime(2026, 2, 1, 1, tzinfo=dt.timezone.utc))
         self.assertEqual((self.days[-2:], self.usage()['calls']), (['2026-02-01', '2026-01-31'], 2))
+
+    def test_a_missing_second_day_settles_nothing(self):
+        late = dt.datetime(2026, 1, 1, 23, 40, tzinfo=dt.timezone.utc)
+        (self.state/'leagues/ledger.json').write_text(json.dumps(dict(a=pick(late))))
+        good = row(finished_at='2026-01-02T00:05:00+00:00')
+        for second, score in (('refused', None), ('complete', [3, 1])):
+            answers = iter([dict(state='complete', results=[good]), dict(state=second, results=[])])
+            M.main(self.state, 'k', lambda day, key: next(answers), lambda: late+dt.timedelta(hours=1))
+            self.assertEqual(json.loads((self.state/'leagues/ledger.json').read_text())['a']['score'], score)
+
+    def test_count_is_saved_before_the_official_scores(self):
+        text = Path('.github/workflows/settle.yml').read_text(encoding='utf8')
+        steps = [text.index(x) for x in ('python3 ttbt_moviodds.py', 'git add leagues/ledger.json leagues/moviodds.json',
+                                         'python3 ttbt_settle_checked.py')]
+        self.assertEqual(steps, sorted(steps))
 
     def test_failure_and_limit_change_no_pick(self):
         code, ledger = self.main(pick(), state='refused')
