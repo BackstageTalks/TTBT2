@@ -1,0 +1,94 @@
+import datetime as dt
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import ttbt_moviodds as M
+
+START = dt.datetime(2026, 1, 1, 12, tzinfo=dt.timezone.utc)
+NOW = START+dt.timedelta(minutes=40)
+
+
+def pick(start=START, league='Czech Liga Pro', players=('Testak A.', 'Vzorny B.'), **more):
+    return dict(dict(league=league, start=start.isoformat(), players=list(players), ids=['1', '2'], side=0, score=None), **more)
+
+
+def row(minutes=20, home='Adam Testak', away='Bruno Vzorny', points=('11-7', '17-15', '5-11', '11-6'), **more):
+    return dict(dict(fixture_id='9', league='Czech Liga Pro', home=home, away=away, status='finished',
+                     finished_at=(START+dt.timedelta(minutes=minutes)).isoformat(),
+                     periods=[dict(name=str(i), score=s) for i, s in enumerate(points)]), **more)
+
+
+def run(p, *found, now=NOW):
+    ledger = {'a': p}
+    M.settle(ledger, list(found), now)
+    return p['score']
+
+
+class Match(unittest.TestCase):
+    def test_both_orders_of_the_players(self):
+        self.assertEqual(run(pick(), row()), [3, 1])
+        self.assertEqual(run(pick(players=('Vzorny B.', 'Testak A.')), row()), [1, 3])
+
+    def test_only_one_certain_match_settles(self):
+        for bad in (row(7), row(51), row(45), row(league='TT Cup'), row(home='Adam Iny'), row(home='Cyril Testak'),
+                    row(status='unknown'), row(finished_at=None), row(points=('11-7', '11-5')),
+                    row(points=('11-7', '11-5', '10-8')), row(points=('11-7', '11-5', '13-10')),
+                    row(points=('11-7', '11-5', '11-3', '5-11')), row(periods=None)):
+            self.assertIsNone(run(pick(), bad), bad)
+        self.assertIsNone(run(pick(), row(), row(35, fixture_id='10')))
+        self.assertEqual(run(pick(), row(), row(90, fixture_id='10')), [3, 1])
+
+    def test_one_match_is_never_used_twice_and_a_result_is_never_replaced(self):
+        ledger = dict(a=pick(), b=pick(START+dt.timedelta(minutes=5)))
+        self.assertEqual(M.settle(ledger, [row()], NOW), 0)
+        ledger = dict(a=pick(score=[0, 3], moviodds='9'), b=pick(START+dt.timedelta(minutes=5)))
+        self.assertEqual(M.settle(ledger, [row()], NOW), 0)
+        self.assertEqual(ledger['a']['score'], [0, 3])
+        self.assertIsNone(run(pick(excluded=True), row()))
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name)
+        (self.state/'leagues').mkdir()
+        self.days = []
+
+    def main(self, *picks, now=NOW, state='complete'):
+        (self.state/'leagues/ledger.json').write_text(json.dumps({str(i): p for i, p in enumerate(picks)}))
+
+        def read(day, key):
+            self.days.append(day)
+            return dict(state=state, results=[row()])
+        code = M.main(self.state, 'k', read, lambda: now)
+        return code, json.loads((self.state/'leagues/ledger.json').read_text())
+
+    def usage(self):
+        return json.loads((self.state/'leagues/moviodds.json').read_text())
+
+    def test_no_request_without_a_match_that_should_be_over(self):
+        self.main(pick(score=[3, 0]), pick(NOW), pick(NOW+dt.timedelta(hours=1)), pick(NOW-dt.timedelta(days=4)))
+        self.assertEqual(self.days, [])
+        self.assertFalse((self.state/'leagues/moviodds.json').exists())
+
+    def test_one_request_settles_and_is_counted(self):
+        code, ledger = self.main(pick())
+        self.assertEqual((code, self.days, ledger['0']['score'], self.usage()['calls']), (0, ['2026-01-01'], [3, 1], 1))
+        self.main(pick())
+        self.assertEqual(self.usage()['calls'], 2)
+        self.main(pick(dt.datetime(2026, 1, 31, 23, 40, tzinfo=dt.timezone.utc)), now=dt.datetime(2026, 2, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual((self.days[-2:], self.usage()['calls']), (['2026-02-01', '2026-01-31'], 2))
+
+    def test_failure_and_limit_change_no_pick(self):
+        code, ledger = self.main(pick(), state='refused')
+        self.assertEqual((code, ledger['0'], len(self.days)), (1, pick(), 1))
+        (self.state/'leagues/moviodds.json').write_text(json.dumps(dict(month='2026-01', calls=M.LIMIT)))
+        code, ledger = self.main(pick())
+        self.assertEqual((code, ledger['0'], len(self.days)), (1, pick(), 1))
+
+
+if __name__ == '__main__':
+    unittest.main()

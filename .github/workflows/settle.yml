@@ -26,6 +26,13 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh template
+      - name: Settle open league picks
+        # Never holds back the TT Elite results below. No open pick, no request.
+        env:
+          MOV: ${{ secrets.MOV }}
+        run: |
+          source scripts/quiet.sh
+          timeout 90 python3 ttbt_moviodds.py || echo "::warning::League results of MoviOdds unavailable" >&3
       - name: Check official score
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
@@ -43,6 +50,7 @@ jobs:
           set -eu
           git add TTBT.html TTBT.json elite/official.json elite/points.json elite/margins.json
           if test -f elite/api-results.json; then git add elite/api-results.json; fi
+          for f in leagues/ledger.json leagues/moviodds.json; do if test -f "$f"; then git add "$f"; fi; done
           if test -f elite/elite-rich-v3-01/winners.json; then git add elite/elite-rich-v3-01/winners.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "Refresh verified TT results"

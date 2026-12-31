@@ -1,0 +1,111 @@
+"""Results of open league picks from moviodds.com, for matches the API.SH day list misses or brings late.
+
+One request reads one UTC day of all leagues; without an open pick that should be over there is no request.
+The feed has no start time, so a match is accepted only by league, both players, valid sets and the time it was
+last seen live, and only when exactly one match fits. Everything else stays open for API.SH. Results only, no prices.
+"""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+
+from moviodds_probe import probe
+from ttbt import parse_time
+from ttbt_leagues import LATE, load, same, timestamp, tokens
+
+OVER = dt.timedelta(minutes=15)                                    # nothing ends sooner, so no request before
+WINDOW = dt.timedelta(minutes=8), dt.timedelta(minutes=50)         # start to last seen live
+LIMIT = 4500                                                       # requests a month of the plan's 5,000
+
+
+def sets(row):
+    """Final sets of a finished best-of-five from its points, None when anything is off."""
+    try:
+        points = [tuple(int(v) for v in p['score'].split('-')) for p in row['periods']]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if row.get('status') != 'finished' or not 3 <= len(points) <= 5 or any(len(p) != 2 for p in points):
+        return None
+    for a, b in points:
+        if max(a, b) < 11 or abs(a-b) < 2 or max(a, b) > 11 and abs(a-b) != 2:
+            return None
+    score = [sum(a > b for a, b in points), sum(a < b for a, b in points)]
+    # The last set decides: nobody plays on after the third won set.
+    last = points[-1][0] > points[-1][1]
+    return score if max(score) == 3 and score[0 if last else 1] == 3 else None
+
+
+def open_picks(ledger, now):
+    return [p for p in ledger.values() if p['score'] is None and not p.get('excluded')
+            and OVER <= now-parse_time(p['start']) <= LATE]
+
+
+def match(pick, found, now):
+    start, names, fits = parse_time(pick['start']), [tokens(n) for n in pick['players']], []
+    for row in found:
+        try:
+            if row['league'] != pick['league'] or not WINDOW[0] <= parse_time(row['finished_at'])-start <= WINDOW[1]:
+                continue
+            pair = [tokens(row['home']), tokens(row['away'])]
+            if parse_time(row['finished_at']) > now:
+                continue
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+        ways = [way for way in ((0, 1), (1, 0)) if all(same(names[i], pair[j]) for i, j in enumerate(way))]
+        if ways:
+            fits.append((row, ways))
+    if len(fits) != 1 or len(fits[0][1]) != 1:
+        return None
+    row, ((first, second),) = fits[0]
+    score = sets(row)
+    return score and ([score[first], score[second]], str(row['fixture_id']))
+
+
+def settle(ledger, found, now):
+    done, used = 0, {p.get('moviodds') for p in ledger.values()}-{None}
+    results = [(p, match(p, found, now)) for p in open_picks(ledger, now)]
+    ids = [r[1] for _, r in results if r]
+    for pick, result in results:
+        # One match belongs to one pick.
+        if result and ids.count(result[1]) == 1 and result[1] not in used:
+            pick.update(score=result[0], settled=now.isoformat(), result_start=pick['start'], moviodds=result[1])
+            done += 1
+    return done
+
+
+def main(state=Path('state'), key=None, read=probe, clock=timestamp):
+    folder = state/'leagues'
+    path, usage = folder/'ledger.json', folder/'moviodds.json'
+    if not path.exists():
+        return 0
+    ledger, now = load(path), clock()
+    waiting = open_picks(ledger, now)
+    # A match just before midnight UTC may end on the next day. Two newest days are enough for one run.
+    days = sorted({(parse_time(p['start'])+d).date().isoformat() for p in waiting for d in WINDOW
+                   if parse_time(p['start'])+d <= now}, reverse=True)[:2]
+    if not days:
+        return 0
+    month = now.strftime('%Y-%m')
+    old = load(usage) if usage.exists() else {}
+    calls = old['calls'] if old.get('month') == month else 0
+    found, failed = [], False
+    for day in days:
+        if calls >= LIMIT:
+            failed = True
+            break
+        calls += 1
+        report = read(day, key)
+        if report['state'] != 'complete':
+            failed = True
+            break
+        found += report['results']
+    done = settle(ledger, found, clock())
+    if done:
+        path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
+    usage.write_text(json.dumps(dict(month=month, calls=calls, checked=now.isoformat(), waiting=len(waiting),
+                                     settled=done, failed=failed)), encoding='utf8')
+    return int(failed)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(key=os.environ.get('MOV')))
