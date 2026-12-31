@@ -41,7 +41,7 @@ MONTH = LIMIT-100                       # API.SH credits left for other work
 RESERVE = 20                            # stop when the provider itself reports fewer
 DAY_LIMIT = 40                          # picks a day; the page takes 100 with TT Elite
 LATE = dt.timedelta(days=3)             # no result by then: the pick is void
-FIRST = dt.timedelta(hours=3)           # with MoviOdds on, API.SH decides only picks still open this long after the start
+FIRST = dt.timedelta(minutes=75)         # with MoviOdds on, API.SH decides only picks still open this long after the start
 
 
 CANDIDATES = {'setka': ('Setka Cup', 'Setka Cup - muži', 'Setka Cup Ukraine')}
