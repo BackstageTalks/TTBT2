@@ -137,6 +137,15 @@ A model-only entry cannot switch directly to public mode.
 Each new private model-only forecast freezes the five Form features in player order and a
 weights_version (SHA-256 of the compact JSON weights array). Settlement never recomputes these fields.
 
+### League results between two boards
+
+With the repository variable `TTBT_MOVIODDS` = `on` (off by default) MoviOdds (`MOV`) is the first source of league results.
+`settle.yml` asks it, one request a UTC day of all leagues, only while a league pick is open 15 minutes or more after its
+start. A result needs the league, both players (each short name one person in the answer), valid sets, last seen live 8 to
+50 minutes after the start and exactly one such match. API.SH keeps filling the archive and decides only picks still open
+75 minutes after the start, and those bound to one of its events. `leagues/moviodds.json` counts the requests before they
+are sent, stop at 4,500 of 5,000 a month. No prices are read. Any other value of the variable restores API.SH alone.
+
 ### Ambiguous league players
 
 A unique archive name still uses the original path. For Czech Liga Pro and TT Cup only, one
