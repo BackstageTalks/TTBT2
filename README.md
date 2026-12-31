@@ -136,3 +136,16 @@ A model-only entry cannot switch directly to public mode.
 
 Each new private model-only forecast freezes the five Form features in player order and a
 weights_version (SHA-256 of the compact JSON weights array). Settlement never recomputes these fields.
+
+### Ambiguous league players
+
+A unique archive name still uses the original path. For Czech Liga Pro and TT Cup only, one
+ambiguous name may be resolved for one fixture from the existing API.SH day list. Require a
+unique opponent, two disjoint archive candidate sets, a unique not-started event with matching
+names and native IDs in the exact competition at the exact UTC start, and no simultaneous
+conflicting assignments. Never infer an ID from the opponent alone or add an alias to history.
+An issued pick using that evidence also requires the same API event at settlement.
+No additional provider calls are made. The private leagues/runs.jsonl identities array explains
+each attempted resolution, including failures. Confirmed rows still pass all normal selection
+filters. Counts are board appearances, not distinct matches. Event IDs, names and candidates
+stay in private state and are never added to the display projection or printed in the workflow.
