@@ -583,3 +583,16 @@ class ModelOnly(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ScheduleWarning(unittest.TestCase):
+    def test_partial_day_needs_future_offer_in_same_league(self):
+        def row(hours, code='czech'):
+            return [42, (NOW-hours*L.HOUR).isoformat(), '', '', L.FIXTURE_LABELS[code]]
+        schedule = [row(4), row(0, 'ttcup')]
+        self.assertTrue(L.stale_schedule('czech', schedule, [event()], NOW))
+        for board in ([], [event(live=True)], [event(league='Other')],
+                      [event(start=NOW)], [event(start=NOW+dt.timedelta(days=1))]):
+            self.assertFalse(L.stale_schedule('czech', schedule, board, NOW))
+        for rows in ([], [row(3)], [row(4), row(-1)], [row(24)], [[]]):
+            self.assertFalse(L.stale_schedule('czech', rows, [event()], NOW))

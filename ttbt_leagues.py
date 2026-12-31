@@ -676,6 +676,33 @@ def run_studies(state, catalog, studies, observed, problems):
         problems.append(f'study {type(error).__name__}')
 
 
+def stale_schedule(code, schedule, events, seen):
+    """Compare same-day starts only. Never fetch, infer results or change issuance."""
+    if code not in FIXTURE_LABELS:
+        return False
+    last = None
+    for row in schedule:
+        try:
+            if row[4] != FIXTURE_LABELS[code]:
+                continue
+            start = parse_time(row[1])
+            if start.date() == seen.date() and (last is None or start > last):
+                last = start
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            continue
+    if last is None or seen - last <= 3 * HOUR:
+        return False
+    for event in events:
+        try:
+            start = parse_time(event['startTime'])
+            if (event['league'] == LEAGUES[code][1] and event['live'] is False
+                    and seen < start and start.date() == seen.date()):
+                return True
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return False
+
+
 def record_run(folder, now, code, active, audit, problems, identities=()):
     with (folder/'runs.jsonl').open('a', encoding='utf8') as log:
         print(json.dumps(dict(time=now.isoformat(), code=code, mode=active[code]['mode'] if code else 'off',
@@ -741,9 +768,13 @@ def main(env=os.environ, state=Path('state')):
                 if (state/'TTBT.json').exists():
                     daily = load(state/'TTBT.json')['daily150']
                     elite.update(betting_day(parse_time(p['start'])) for p in (daily.get('all') or daily['5'])['items'])
+                schedule = study_day(state, now.date()) if code in FIXTURE_LABELS else ()
                 issue(ledger, code, events, seen, rate(results[code], players, seen), players, rule,
                       catalog=catalog, audit=audit, elite=elite, identities=identities,
-                      schedule=study_day(state, now.date()) if code in FIXTURE_LABELS else ())
+                      schedule=schedule)
+                if stale_schedule(code, schedule, events, seen):
+                    audit['stale_schedule'] += 1
+                    Path('capture/league-stale').touch()
         except Exception as error:
             problems.append(f'board {type(error).__name__}')
     path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
