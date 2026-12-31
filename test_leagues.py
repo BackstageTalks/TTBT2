@@ -397,6 +397,10 @@ class ModelOnly(unittest.TestCase):
             L.resolve_study(None, records, NOW+2*L.HOUR)
             self.assertIsNone(pick['score'])
             final[8] = [2, 1]
+            final[1] = NOW.isoformat()
+            L.resolve_study(None, records, NOW+2*L.HOUR)
+            self.assertIsNone(pick['score'])
+            final[1] = self.row[1]
             L.resolve_study(None, records, NOW+2*L.HOUR)
             self.assertEqual(pick['score'], [0, 3])
 

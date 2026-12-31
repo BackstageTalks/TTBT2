@@ -494,7 +494,8 @@ def resolve_study(state, records, now):
         event = by_source[source].get(key)
         if event:
             actual, ids, row = event
-            if (actual+HOUR <= now and abs(actual-start) <= HOUR and set(ids) == set(p['ids'])
+            if (actual+HOUR <= now and parse_time(p['issued'])+CUTOFF < actual
+                    and abs(actual-start) <= HOUR and set(ids) == set(p['ids'])
                     and row[5] == 'finished' and from_list([row], {'study': ('', '', p['api'])})['study']):
                 p.update(score=row[6] if ids == p['ids'] else row[6][::-1], settled=now.isoformat())
                 continue
