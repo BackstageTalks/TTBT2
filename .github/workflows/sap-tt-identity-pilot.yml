@@ -43,6 +43,17 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh
+          # Branch must be independently provisioned; never create or fall back.
+          test ! -e sap-state
+          git init -q sap-state
+          git -C sap-state remote add origin "https://github.com/${DATA_REPO}.git"
+          (
+            cd sap-state
+            bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/sap-tt-research
+            git checkout --detach FETCH_HEAD
+            git config user.name github-actions
+            git config user.email github-actions[bot]@users.noreply.github.com
+          )
       - name: Verify originals and reserve all attempts before contact
         run: |
           source scripts/quiet.sh

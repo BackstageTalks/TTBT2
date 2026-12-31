@@ -29,6 +29,11 @@ RESULT = PREFIX / "identity-pilot-2026q3/source-proof.json"
 CAP, DAILY_LIMIT, MAX_PAGES, MAX_DETAIL_MATCHES = 19, 100, 6, 6
 APPROVAL = "SAP TT V2 19 ATTEMPTS"
 STATUS = "/status"
+SAP_BRANCH = "sap-tt-research"
+
+
+def statistics_route(path):
+    return re.fullmatch(r"/api/match/[1-9][0-9]*/statistics", path) is not None
 
 
 class Stop(Exception):
@@ -290,6 +295,8 @@ def fetch(key,path):
         need(len(data) <= 25_000_000,"oversize")
         payload = json.loads(data)
     except HTTPError as exc:
+        if exc.code == 404 and statistics_route(path):
+            return None, {k.lower(): v for k,v in exc.headers.items()}
         raise Stop("http_"+str(exc.code) if exc.code in (401,403,404,429) else "http_error") from None
     except (URLError,OSError,UnicodeError,ValueError):
         raise Stop("transport_or_json") from None
@@ -310,6 +317,7 @@ class Budget:
             need(self.left > 0 and self.now() < self.reset,"daily_cap")
         self.report["attempts"] += 1  # Includes all failures and status.
         payload,headers = self.request(self.key,path)
+        need(payload is not None or statistics_route(path), "bad_response")
         if path == STATUS:
             need(payload.get("success") is True
                  and str(obj(payload.get("account")).get("plan")).strip().casefold()=="free","not_free_plan")
@@ -402,6 +410,11 @@ def execute(originals,key,report,request=fetch,now=lambda:datetime.now(timezone.
                 report["detail_identity_held"]=report.get("detail_identity_held",0)+1
                 continue
             stats=budget.call(f"/api/match/{hit['id']}/statistics")
+            if stats is None:
+                report["detail_stats_missing"]=report.get("detail_stats_missing",0)+1
+                cohort=report.setdefault("detail_stats_missing_by_league",{})
+                cohort[item["league"]]=cohort.get(item["league"],0)+1
+                continue
             values=statistics(stats,hit)
             if values is None:
                 report["detail_stats_held"]=report.get("detail_stats_held",0)+1
@@ -430,16 +443,23 @@ def write(path,payload,exclusive=False):
         f.write("\n")
 
 
-def reserve(root,now,run_id):
+def source_ref(root):
+    ref = subprocess.run(["git","-C",str(root),"rev-parse","HEAD"],check=True,capture_output=True,timeout=10).stdout.decode().strip()
+    need(re.fullmatch(r"[0-9a-f]{40}",ref),"invalid_source_ref")
+    return ref
+
+
+def reserve(root,now,run_id,original_root):
     # Fixed one-time receipt and conservative full reservation; never reclaim on
     # crash, even before status. Future SAP TT collectors must share this ledger.
     day=now.date().isoformat()
     quota=root/daily_path(day)
     need(not any((root/p).exists() for p in (RECEIPT,RESULT,daily_path(day))),"already_reserved")
     need(not quota.parent.is_symlink() and not (root/PREFIX).is_symlink())
-    read_original(root)
+    read_original(original_root)
+    original_commit=source_ref(original_root)
     claim={"reserved_day":day,"reserved_attempts":CAP,"daily_limit":DAILY_LIMIT,"run_id":run_id,
-           "status":"reserved","attempts":0,"reserved_at":now.isoformat()}
+           "status":"reserved","attempts":0,"reserved_at":now.isoformat(),"original_commit":original_commit}
     write(root/RECEIPT,claim,True)
     write(quota,{"day":day,"reserved_attempts":CAP,"daily_limit":DAILY_LIMIT,
                  "run_id":run_id,"purpose":"identity-pilot-2026q3"},True)
@@ -454,7 +474,7 @@ def durable(root,day):
              "reservation_not_durable")
 
 
-def collect(root,key,run_id,now):
+def collect(root,key,run_id,now,original_root):
     need(isinstance(key,str) and bool(key) and key.strip()==key and not any(c in key for c in "\r\n"))
     claim=json.loads((root/RECEIPT).read_text())
     day=now.date().isoformat()
@@ -465,7 +485,8 @@ def collect(root,key,run_id,now):
     need(ledger=={"day":day,"reserved_attempts":CAP,"daily_limit":DAILY_LIMIT,
          "run_id":run_id,"purpose":"identity-pilot-2026q3"},"reservation_mismatch")
     durable(root,day)
-    originals=read_original(root)
+    need(claim["original_commit"]==source_ref(original_root),"original_ref_changed")
+    originals=read_original(original_root)
     result=execute(originals,key,claim)
     write(root/RESULT,{"canonical_ready":False,"schema":"sap-tt-identity-pilot-v1",
                       "rows":result},True)
@@ -493,9 +514,9 @@ def main():
     now=datetime.now(timezone.utc)
     run_id=os.environ["GITHUB_RUN_ID"]
     if sys.argv[1:]==["reserve"]:
-        reserve(Path("state"),now,run_id)
+        reserve(Path("sap-state"),now,run_id,Path("state"))
     elif sys.argv[1:]==["collect"]:
-        return 0 if collect(Path("state"),os.environ.get("SAP_TTTBT"),run_id,now) else 1
+        return 0 if collect(Path("sap-state"),os.environ.get("SAP_TTTBT"),run_id,now,Path("state")) else 1
     else:
         raise Stop("invalid_command")
     return 0

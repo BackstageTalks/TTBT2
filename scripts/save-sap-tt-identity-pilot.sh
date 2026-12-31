@@ -2,7 +2,7 @@
 # Strict private CAS, no force/rebase/retry. All attempts remain reserved.
 set -eu -o pipefail
 [[ "${DATA_REPO:-}" == BackstageTalks/TTBT && "${SPORT_SPLIT_ENABLED:-}" == on && "${TTBT_SAP_IDENTITY_PILOT_ENABLED:-}" == on && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REPOSITORY:-}" == BackstageTalks/TTBT2 && "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_RUN_ATTEMPT:-}" == 1 && "${SAP_PILOT_APPROVAL:-}" == 'SAP TT V2 19 ATTEMPTS' && "${SAP_FREE_NO_TOPUP_CONFIRMED:-}" == true && "${SAP_APPROVED_SHA:-}" == "${GITHUB_SHA:-}" && "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
-cd state
+cd sap-state
 prefix=research/sap-tt/v1/identity-pilot-2026q3
 receipt=$prefix/reservation.json
 result=$prefix/source-proof.json
@@ -12,7 +12,7 @@ day=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["reserved_
 quota=research/sap-tt/v1/quota/$day.json
 [[ -f "$quota" && ! -L "$quota" ]]
 base=$(git rev-parse HEAD)
-bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/sap-tt-research
 [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
 git diff --cached --quiet
 mode="${1:-}"
@@ -57,6 +57,6 @@ done < <(git diff --cached --name-only)
 git diff --cached --quiet && exit 1
 git commit -m 'SAP TT isolated proof reservation/evidence'
 head=$(git rev-parse HEAD)
-bash ../scripts/private-git.sh push origin HEAD:ttbt-state
-bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+bash ../scripts/private-git.sh push origin HEAD:refs/heads/sap-tt-research
+bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/sap-tt-research
 [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
