@@ -65,6 +65,8 @@ def registry(model, ledger):
             mode = 'on' if legacy else item.get('mode', 'off')
             if mode == 'off':
                 continue
+            if type(item.get('model_only', False)) is not bool or item.get('model_only') and mode != 'shadow':
+                raise ValueError
             rule = model if legacy else item
             weights = model['weights'][code] if legacy else item['weights']
             if (mode not in ('shadow', 'on') or not isinstance(weights, list) or len(weights) != 5
@@ -453,15 +455,139 @@ def board(env, code, opener=None, pause=time.sleep, clock=timestamp, catalog=LEA
             pause(GAP)
 
 
+def study_events(rows, api):
+    """Only unambiguous API event and player IDs. No name fallback or price inference."""
+    events = {}
+    counts = Counter(str(r[0]) for r in rows if isinstance(r, list) and r)
+    for r in rows:
+        try:
+            key = str(r[0])
+            if (not r[0] or counts[key] != 1 or r[4] != api or not isinstance(r[8], list)
+                    or not all(type(uid) in (str, int) for uid in r[8])):
+                continue
+            ids = [str(i or '') for i in r[8]]
+            if len(ids) == 2 and all(ids) and ids[0] != ids[1]:
+                events[key] = (parse_time(r[1]), ids, r)
+        except (IndexError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return events
+
+
+def study_day(state, day):
+    path = state/f'elite/apish/days/{day}.json.gz'
+    if not path.exists():
+        path = state/f'leagues/open-{day}.json.gz'
+    return unpack(path) if path.exists() else []
+
+
+def resolve_study(state, records, now):
+    by_source = {}
+    for key, p in records.items():
+        if p['score'] is not None or p.get('excluded'):
+            continue
+        start = parse_time(p['start'])
+        if now < start+HOUR:
+            continue
+        source = start.date(), p['api']
+        if source not in by_source:
+            by_source[source] = study_events(study_day(state, source[0]), source[1])
+        event = by_source[source].get(key)
+        if event:
+            actual, ids, row = event
+            if (actual+HOUR <= now and abs(actual-start) <= HOUR and set(ids) == set(p['ids'])
+                    and row[5] == 'finished' and from_list([row], {'study': ('', '', p['api'])})['study']):
+                p.update(score=row[6] if ids == p['ids'] else row[6][::-1], settled=now.isoformat())
+                continue
+        if now > start+LATE:
+            p['excluded'] = True
+
+
+def forecast_study(records, code, rule, catalog, games, rows, observed, clock):
+    api = catalog[code][2]
+    # Match the offline ID-only population. Freeze once, before the match.
+    form = Form()
+    for start, ids, _, sets, points in games:
+        if start+HOUR <= observed and all(ids) and ids[0] != ids[1]:
+            form.add(start, *ids, sets, points)
+    audit = Counter()
+    pairs = {(parse_time(p['start']), frozenset(p['ids'])) for p in records.values()}
+    for key, (start, ids, row) in sorted(study_events(rows, api).items(), key=lambda item: item[1][0]):
+        pair = start, frozenset(ids)
+        if row[5] != 'notstarted' or start <= observed+CUTOFF or start.date() != observed.date():
+            continue
+        audit['scheduled'] += 1
+        if key in records or pair in pairs or min(form.games[i] for i in ids) < rule['games']:
+            continue
+        prob = probability(rule['weights'][code], form.features(start, *ids))
+        issued = clock()
+        if start <= issued+CUTOFF or issued < observed:
+            continue
+        confidence = max(prob, 1-prob)
+        # Calibration sample includes below-threshold matches. Never a betting pick.
+        records[key] = dict(code=code, api=api, ids=ids, start=start.isoformat(), issued=issued.isoformat(),
+                            side=int(prob < .5), probability=round(confidence, 6), score=None,
+                            qualified=confidence >= rule['probability'])
+        pairs.add(pair)
+        audit['frozen'] += 1
+        audit['qualified'] += int(records[key]['qualified'])
+    return audit
+
+
+def run_studies(state, catalog, studies, observed, problems):
+    """Runs after live issuance. No calls, no writes to the priced ledger, no display projection."""
+    folder = state/'leagues'
+    path = folder/'model-shadow.json'
+    if not studies and not path.exists():
+        return
+    try:
+        records = load(path) if path.exists() else {}
+        now = timestamp()
+        resolve_study(state, records, now)
+        report = {}
+        for code, rule in studies.items():
+            try:
+                games = history(state, {code: catalog[code]})[code]
+                report[code] = forecast_study(records, code, rule, catalog, games,
+                                              study_day(state, observed.date()), observed, timestamp)
+            except Exception as error:
+                problems.append(f'study {type(error).__name__}')
+        if records:
+            tmp = path.with_suffix('.tmp')
+            tmp.write_text(json.dumps(records), encoding='utf8')
+            tmp.replace(path)
+        if studies:
+            day = now.date()
+            yesterday = day-dt.timedelta(days=1)
+            health = folder/'model-health.json'
+            old = load(health) if health.exists() else {}
+            if old.get('day') == str(yesterday):
+                for code in studies.keys() & old['counts'].keys():
+                    if not any(p['code'] == code and p['qualified'] and parse_time(p['issued']).date() == yesterday
+                               for p in records.values()):
+                        Path('capture/league-zero').touch()
+            health.write_text(json.dumps(dict(day=str(day), checked=now.isoformat(), counts=report)))
+    except Exception as error:
+        problems.append(f'study {type(error).__name__}')
+
+
 def main(env=os.environ, state=Path('state')):
     """0 when everything was read. Results are saved and settled also when one of the two sources fails."""
     Path('capture/spent').write_text('fortuna 0\n')      # board() counts before each request
     folder = state/'leagues'
     path = folder/'ledger.json'
     ledger = load(path) if path.exists() else {}
-    model = load(folder/'model.json') if (folder/'model.json').exists() else {}
-    catalog, active, problems = registry(model, ledger)
+    try:
+        model = load(folder/'model.json') if (folder/'model.json').exists() else {}
+        if not isinstance(model, dict):
+            raise ValueError
+        catalog, active, problems = registry(model, ledger)
+    except (ValueError, TypeError):
+        catalog, active, problems = registry({}, ledger)
+        problems.append('unreadable configuration')
     now = timestamp()
+    # A model-only entry may consume cached files, never a turn or an API credit.
+    studies = {k: v for k, v in active.items() if v.get('model_only')}
+    active = {k: v for k, v in active.items() if k not in studies}
     code = turn(now, active)
     audit = Counter()
     pending = any(p['score'] is None and not p.get('excluded') for p in ledger.values())
@@ -470,6 +596,10 @@ def main(env=os.environ, state=Path('state')):
            and not p.get('excluded') for p in ledger.values()):
         problems.append('missing settlement mapping')
     if not active and not pending:
+        # Without a live feed there can be no fresh model-only issues.
+        run_studies(state, catalog, {}, now, problems)
+        if studies:
+            problems.append('missing live day feed')
         return int(bool(problems))
     relevant = {k: v for k, v in catalog.items() if k in active or any(
         p['league'] == v[0] and p['score'] is None and not p.get('excluded') for p in ledger.values())}
@@ -501,6 +631,7 @@ def main(env=os.environ, state=Path('state')):
         except Exception as error:
             problems.append(f'board {type(error).__name__}')
     path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
+    run_studies(state, catalog, studies if not problem else {}, now, problems)
     local_day = now.astimezone(TZ).date()
     previous = local_day-dt.timedelta(days=1)
     check = folder/'checked.json'

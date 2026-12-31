@@ -361,5 +361,81 @@ class Registry(unittest.TestCase):
                     self.assertEqual(audit['issued'], 1)
 
 
+
+class ModelOnly(unittest.TestCase):
+    def setUp(self):
+        self.model = Registry().config('shadow')
+        self.model.pop('order')
+        self.rule = self.model['leagues']['setka']
+        self.rule['model_only'] = True
+        self.catalog, self.active, _ = L.registry(self.model, {})
+        self.row = Lists().row(self.catalog['setka'][2], status='notstarted', sets=(0, 0), points=())
+        self.row[1] = (NOW+L.HOUR).isoformat()
+
+    def predict(self, records, rows, clock=NOW):
+        return L.forecast_study(records, 'setka', self.active['setka'], self.catalog,
+                                games(), rows, NOW, lambda: clock)
+
+    def test_exact_identity_cutoff_and_hour_lag(self):
+        records = {}
+        self.predict(records, [self.row, self.row])
+        self.predict(records, [self.row[:8]])
+        self.predict(records, [self.row], NOW+L.HOUR)
+        self.assertFalse(records)
+        self.predict(records, [self.row])
+        frozen = json.dumps(records)
+        self.predict(records, [self.row], NOW+L.HOUR/2)
+        self.assertEqual(frozen, json.dumps(records))
+        pick = records['1']
+        self.assertNotIn('price', pick)
+        final = Lists().row(self.row[4])
+        final[1] = self.row[1]
+        with patch.object(L, 'study_day', return_value=[final]):
+            L.resolve_study(None, records, NOW+L.HOUR)
+            self.assertIsNone(pick['score'])
+            final[8] = [2, 3]
+            L.resolve_study(None, records, NOW+2*L.HOUR)
+            self.assertIsNone(pick['score'])
+            final[8] = [2, 1]
+            L.resolve_study(None, records, NOW+2*L.HOUR)
+            self.assertEqual(pick['score'], [0, 3])
+
+    def test_model_only_cannot_be_public(self):
+        self.rule['mode'] = 'on'
+        _, active, errors = L.registry(self.model, {})
+        self.assertTrue(errors)
+        self.assertNotIn('setka', active)
+
+    def test_existing_turn_budget_and_public_rows_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.getcwd()
+            try:
+                os.chdir(tmp)
+                Path('capture').mkdir()
+                root = Path('state')
+                folder = root/'leagues'
+                folder.mkdir(parents=True)
+                (folder/'model.json').write_text(json.dumps(self.model))
+                L.pack(folder/f'open-{NOW.date()}.json.gz', [self.row])
+                with patch.object(L, 'timestamp', return_value=NOW), patch.object(
+                        L, 'history', return_value={k: games(day=NOW-7*L.HOUR) for k in self.catalog}), patch.object(
+                        L, 'refresh', return_value=None) as refresh, patch.object(
+                        L, 'board', return_value=([], NOW)) as board, patch('builtins.print'):
+                    self.assertEqual(L.main({}, root), 0)
+                    refresh.assert_called_once()
+                    self.assertEqual(set(refresh.call_args.kwargs['catalog']), set(L.LEAGUES))
+                    board.assert_called_once()
+                    self.assertEqual(board.call_args.args[1], L.turn(NOW))
+                    self.assertTrue(L.load(folder/'model-shadow.json'))
+                    self.assertEqual(L.rows(root), [])
+                    (folder/'model.json').write_text('{}')
+                    self.assertEqual(L.main({}, root), 0)
+                    refresh.assert_called_once()
+                    board.assert_called_once()
+                    self.assertEqual(L.rows(root), [])
+            finally:
+                os.chdir(old)
+
+
 if __name__ == '__main__':
     unittest.main()

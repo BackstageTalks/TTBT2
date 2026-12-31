@@ -122,3 +122,12 @@ Later Elite additions keep display priority. Shadow rows stay marked for life an
 Removing an entry stops new issuance. Pending picks retain their result mapping.
 Private `leagues/runs.jsonl` records first rejection per event and settlement counts across leagues.
 The first run of the next local date checks yesterday's scheduled codes for zero issuance.
+
+For a model-only study, set `mode` to `shadow` and `model_only` to true in the private entry.
+This combination never enters the board rotation, request accounting, refresh scope or priced ledger.
+It requires another active league to supply a fresh shared day. The worker runs after the priced picks,
+uses exact event and player IDs and saves a private calibration sample in `leagues/model-shadow.json`.
+Existing records are settled from local files even after the study is disabled. Neither the sample nor
+its health counts in `leagues/model-health.json` are web data. Qualified forecasts are not bets and
+cannot measure ROI. The ordinary priced shadow consumes a board turn and needs a separate budget review.
+A model-only entry cannot switch directly to public mode.
