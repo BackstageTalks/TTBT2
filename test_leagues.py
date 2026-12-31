@@ -69,6 +69,7 @@ class Offer(unittest.TestCase):
         before = json.dumps(ledger)
         moved = event(2, prices=(1.7, 2.1), start=NOW+dt.timedelta(minutes=70))
         offer([event(prices=(1.8, 2)), moved], ledger)
+        offer([event(prices=(1.8, 2), start=NOW+dt.timedelta(hours=2))], ledger)      # the same event moved
         self.assertEqual(json.dumps(ledger), before)
         self.assertEqual(len(offer([event(3, start=NOW+dt.timedelta(hours=5))], ledger)), 2)      # they meet again later
 
@@ -93,9 +94,16 @@ class Settlement(unittest.TestCase):
 
     def test_other_players_or_two_close_matches_stay_open(self):
         self.assertEqual(self.settle((0, ('1', '3'))), 0)
-        self.assertEqual(self.settle((200, ('1', '2'))), 0)
+        self.assertEqual(self.settle((61, ('1', '2'))), 0)
         self.assertEqual(self.settle((-10, ('1', '2')), (10, ('1', '2'))), 0)
         self.assertIsNone(self.pick['score'])
+
+    def test_one_result_settles_one_meeting(self):
+        offer([event(2, start=self.start+dt.timedelta(minutes=70))], self.ledger)
+        first, second = self.ledger.values()
+        self.assertEqual((self.settle((20, ('1', '2'))), first['score'], second['score']), (1, [3, 0], None))
+        self.assertEqual((self.settle((20, ('1', '2'))), second['score']), (0, None))
+        self.assertEqual((self.settle((20, ('1', '2')), (75, ('2', '1'))), second['score']), (1, [0, 3]))
 
     def test_no_result_after_three_days_is_void(self):
         self.settle(hours=71)

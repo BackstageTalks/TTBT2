@@ -247,8 +247,8 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp):
             continue
         if not offer or None in people or people[0] == people[1] or min(form.games[p] for p in people) < rule['games']:
             continue
-        # The same two players at the same hour are one match, also under a new event ID.
-        if any(p['league'] == name and sorted(p['ids']) == sorted(people) and abs(parse_time(p['start'])-start) < HOUR for p in ledger.values()):
+        # An issued event stays as it was, also when it moves. The same two players at the same hour are one match, also under a new ID.
+        if 'fortuna:'+key in ledger or any(p['league'] == name and sorted(p['ids']) == sorted(people) and abs(parse_time(p['start'])-start) < HOUR for p in ledger.values()):
             continue
         p = probability(rule['weights'][code], form.features(start, *people))
         side = int(p < .5)
@@ -271,12 +271,16 @@ def settle(ledger, results, now):
         start, code = parse_time(p['start']), next(k for k, v in LEAGUES.items() if v[0] == p['league'])
         if now < start+HOUR/3:
             continue
-        found = [(abs(r[0]-start), r) for r in results[code] if abs(r[0]-start) <= 2*HOUR and set(r[1]) == set(p['ids'])]
+        # One result belongs to one pick: the nearest of these two players, and only once.
+        meetings = [q for q in ledger.values() if q is not p and q['league'] == p['league'] and set(q['ids']) == set(p['ids'])]
+        used = {q.get('result_start') for q in meetings}
+        found = [(abs(r[0]-start), r) for r in results[code] if abs(r[0]-start) <= HOUR and set(r[1]) == set(p['ids'])
+                 and r[0].isoformat() not in used and all(abs(r[0]-start) < abs(r[0]-parse_time(q['start'])) for q in meetings)]
         found.sort(key=lambda f: f[0])
         if found and (len(found) == 1 or found[1][0]-found[0][0] >= HOUR/2):
             r = found[0][1]
             p['score'] = list(r[3]) if list(r[1]) == p['ids'] else list(r[3])[::-1]
-            p['settled'] = now.isoformat()
+            p['settled'], p['result_start'] = now.isoformat(), r[0].isoformat()
             done += 1
         elif now > start+LATE:
             p['excluded'] = True
