@@ -82,6 +82,7 @@ jobs:
           PULSE_B: ${{ env.BOOK == 'fortuna' && secrets.PULSE_B || '' }}
           PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
           READ: ${{ inputs.book }}
+          TTBT_GATE_COUNTS: ${{ vars.TTBT_GATE_COUNTS }}
           ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
         run: |
           source scripts/quiet.sh

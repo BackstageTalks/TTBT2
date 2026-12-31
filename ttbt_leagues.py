@@ -243,9 +243,10 @@ def probability(weights, features):
 
 # ---- offer and settlement ----
 
-def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp):
+def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, counts=None):
     """Add new picks. An issued pick is never replaced, also when the board repeats or moves the match."""
     name, board_name, _ = LEAGUES[code]
+    counts = Counter() if counts is None else counts
     new = 0
     ids = Counter(r.get('eventId') for r in rows)
     for r in rows:
@@ -255,25 +256,49 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp):
             names = [r['home'], r['away']]
             if (not ufo(key, 'mtch') or ids[r['eventId']] != 1 or r.get('league') != board_name or r.get('live') is not False
                     or not seen-6*HOUR <= updated <= seen or not seen < start <= seen+24*HOUR):
+                counts['board_or_time'] += 1
                 continue
             offer = moneyline(r, names)
             people = [players.find(n) for n in names]
         except (KeyError, TypeError, ValueError, AttributeError):
+            counts['malformed'] += 1
             continue
-        if not offer or None in people or people[0] == people[1] or min(form.games[p] for p in people) < rule['games']:
+        if not offer:
+            counts['no_price'] += 1
+            continue
+        if None in people or people[0] == people[1]:
+            counts['identity'] += 1
+            continue
+        if min(form.games[p] for p in people) < rule['games']:
+            counts['history'] += 1
             continue
         # An issued event stays as it was, also when it moves. The same two players at the same hour are one match, also under a new ID.
         if 'fortuna:'+key in ledger or any(p['league'] == name and sorted(p['ids']) == sorted(people) and abs(parse_time(p['start'])-start) < HOUR for p in ledger.values()):
+            counts['duplicate'] += 1
             continue
         if sum(betting_day(parse_time(p['start'])) == betting_day(start) for p in ledger.values()) >= DAY_LIMIT:
+            counts['limit'] += 1
             continue
         p = probability(rule['weights'][code], form.features(start, *people))
         side = int(p < .5)
         prices = [float(offer[0]), float(offer[1])]
         now = clock()
-        if (max(p, 1-p) < rule['probability'] or prices[side] < rule['price'] or prices[side] >= prices[1-side]
-                or not 1 <= sum(1/v for v in prices) <= 1.25 or start <= now+CUTOFF):
+        if max(p, 1-p) < rule['probability']:
+            counts['model'] += 1
             continue
+        if prices[side] < rule['price']:
+            counts['floor'] += 1
+            continue
+        if prices[side] >= prices[1-side]:
+            counts['market'] += 1
+            continue
+        if not 1 <= sum(1/v for v in prices) <= 1.25:
+            counts['margin'] += 1
+            continue
+        if start <= now+CUTOFF:
+            counts['late'] += 1
+            continue
+        counts['issued'] += 1
         ledger['fortuna:'+key] = dict(league=name, start=start.isoformat(), players=names, ids=people, side=side, probability=round(max(p, 1-p), 6),
                                       price=prices[side], observed=seen.isoformat(), issued=now.isoformat(), book=BOOK, score=None)
         new += 1
@@ -355,7 +380,10 @@ def main(env=os.environ, state=Path('state')):
         try:
             events, seen = board(env, code)
             players = Players(results[code])
-            issue(ledger, code, events, seen, rate(results[code], players, seen), players, rule)
+            counts = Counter()
+            issue(ledger, code, events, seen, rate(results[code], players, seen), players, rule, counts=counts)
+            if env.get("TTBT_GATE_COUNTS") == "true":
+                print(json.dumps({"league": code, "rows": len(events), "first_gate": counts}, sort_keys=True))
         except Exception as error:      # the settled results below are kept
             problems.append(f'board {type(error).__name__}')
     path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1))

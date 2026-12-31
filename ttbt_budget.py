@@ -38,6 +38,13 @@ def record(claims, slot, book, log):
     return True
 
 
+def ahead_of_pace(used, slot):
+    from datetime import date
+    from calendar import monthrange
+    day = date.fromisoformat(slot[:10])
+    return used * monthrange(day.year, day.month)[1] > LIMIT * day.day
+
+
 def allowed(claims, slot, book):
     return spent(claims,slot[:7],book)+RUN<=LIMIT
 
@@ -51,6 +58,8 @@ if __name__=='__main__':
         print('Actual spend saved',record(folder,slot,book,Path(sys.argv[5])))
         sys.exit(0)
     print('Pulse month',slot[:7],book,spent(folder,slot[:7],book),'of',LIMIT,file=sys.stderr)
+    if ahead_of_pace(spent(folder,slot[:7],book) + RUN, slot):
+        print("::warning::Pulse reservation ahead of monthly pace for this account", file=sys.stderr)
     if not allowed(folder,slot,book):
         sys.exit(3)
     if sys.argv[4:5]==['--reserve']:
