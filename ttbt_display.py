@@ -32,6 +32,14 @@ def project(data, day):
         groups.setdefault(str(local),[]).append(row)
     for group in groups.values():
         group.sort(key=lambda r:r["rank"])
+    # Czech Liga Pro and TT Cup follow the TT Elite picks of the day, in the order of their issue.
+    for p in sorted(data.get("leagues",[]),key=lambda p:(p["issued"],p["start"],p["players"])):
+        local = betting_day(datetime.fromisoformat(p["start"]))
+        if 0 <= (day-local).days < 366:
+            group = groups.setdefault(str(local),[])
+            if len(group) >= 100:    # BlinQ refuses a longer day
+                continue
+            group.append(dict({k:v for k,v in p.items() if k!="issued"},rank=len(group)+1,added=True))
     items = groups.pop(str(day),[])
     return dict(day=str(day),generated=data["generated"],items=items,history=groups,winners=winners(data,day))
 
