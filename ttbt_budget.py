@@ -59,7 +59,7 @@ if __name__=='__main__':
         sys.exit(0)
     print('Pulse month',slot[:7],book,spent(folder,slot[:7],book),'of',LIMIT,file=sys.stderr)
     if ahead_of_pace(spent(folder,slot[:7],book) + RUN, slot):
-        print("::warning::Pulse reservation ahead of monthly pace for this account", file=sys.stderr)
+        print("low_reserve")
     if not allowed(folder,slot,book):
         sys.exit(3)
     if sys.argv[4:5]==['--reserve']:
