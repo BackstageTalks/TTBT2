@@ -121,7 +121,7 @@ class Lists(unittest.TestCase):
                            self.row(sets=(3, 1)), self.row(points=((11, 5), (11, 10), (11, 7)))])
         self.assertEqual({k: len(v) for k, v in out.items()}, dict(czech=1, ttcup=1))
 
-    def read(self, now, used=0, answers=None):
+    def read(self, now, used=0, answers=None, leagues=('Czech Liga Pro', 'TT Cup'), left=50):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
             (state/'elite/apish/days').mkdir(parents=True)
@@ -133,20 +133,28 @@ class Lists(unittest.TestCase):
                 asked.append((day, fresh))
                 if answers is not None:
                     raise answers
-                return ['x'], 5
-            with patch.object(L, 'day_list', one), patch.object(L, 'compact', lambda e: self.row()), patch.object(L, 'ARCHIVE_END', now.date()-dt.timedelta(days=4)):
+                return leagues, left
+            with patch.object(L, 'day_list', one), patch.object(L, 'compact', lambda e: self.row(e)), patch.object(L, 'ARCHIVE_END', now.date()-dt.timedelta(days=4)):
                 problem = L.refresh(state, 'secret', now, opener=object())
             return problem, asked, json.loads(usage.read_text())['used'][now.strftime('%Y-%m')], sorted(p.name for p in state.rglob('*.gz'))
 
     def test_missing_days_once_and_today_again(self):
         problem, asked, used, files = self.read(NOW)
         self.assertEqual((problem, asked, used), (None, [('2030-05-07', False), ('2030-05-08', False), ('2030-05-09', True), ('2030-05-10', True)], 4))
-        self.assertEqual(files, ['2030-05-07.json.gz', '2030-05-08.json.gz', '2030-05-09.json.gz', 'today.json.gz'])
+        self.assertEqual(files, ['2030-05-07.json.gz', '2030-05-08.json.gz', '2030-05-09.json.gz', 'open-2030-05-10.json.gz'])
 
     def test_yesterday_is_not_final_in_the_first_hours(self):
         _, asked, _, files = self.read(NOW.replace(hour=2))
         self.assertEqual([d for d, _ in asked], ['2030-05-07', '2030-05-08', '2030-05-09', '2030-05-10'])
-        self.assertEqual(files, ['2030-05-07.json.gz', '2030-05-08.json.gz', 'today.json.gz', 'yesterday.json.gz'])
+        self.assertEqual(files, ['2030-05-07.json.gz', '2030-05-08.json.gz', 'open-2030-05-09.json.gz', 'open-2030-05-10.json.gz'])
+
+    def test_a_day_without_one_league_is_not_final(self):
+        problem, asked, _, files = self.read(NOW, leagues=('TT Cup',))
+        self.assertEqual((problem, len(asked), files), (None, 4, ['open-2030-05-07.json.gz', 'open-2030-05-08.json.gz', 'open-2030-05-09.json.gz', 'open-2030-05-10.json.gz']))
+        self.assertFalse(L.complete((3, 0), [(11, -5), (11, 6), (11, 7)]))
+
+    def test_provider_reserve_stops(self):
+        self.assertEqual([self.read(NOW, left=20)[i] for i in (0, 2)], ['API.SH month limit', 1])
 
     def test_limit_and_error_stop_and_are_counted(self):
         self.assertEqual(self.read(NOW, used=L.MONTH)[:3], ('API.SH month limit', [], L.MONTH))
@@ -213,6 +221,8 @@ class Page(unittest.TestCase):
         elite = dict(start=NOW.isoformat(), players=['a', 'b'], rank=1, score=None, side=0, probability=.8, price=1.5, status='pending', quote=dict(observed='x', bookmaker='Niké SK'))
         items = project(dict(generated=NOW.isoformat(), leagues=rows, daily150={'5': {'items': [elite]}}), NOW.date())['items']
         self.assertEqual([(r['rank'], r.get('league')) for r in items], [(1, None), (2, 'Czech Liga Pro')])
+        many = project(dict(generated=NOW.isoformat(), leagues=rows, daily150={'5': {'items': [dict(elite, rank=i) for i in range(1, 101)]}}), NOW.date())['items']
+        self.assertEqual(len(many), 100)
         self.assertEqual(set(items[1]), {'league', 'start', 'players', 'side', 'probability', 'price', 'observed', 'book', 'score', 'rank', 'added'})
 
 

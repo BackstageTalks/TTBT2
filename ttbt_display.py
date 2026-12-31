@@ -37,6 +37,8 @@ def project(data, day):
         local = betting_day(datetime.fromisoformat(p["start"]))
         if 0 <= (day-local).days < 366:
             group = groups.setdefault(str(local),[])
+            if len(group) >= 100:    # BlinQ refuses a longer day
+                continue
             group.append(dict({k:v for k,v in p.items() if k!="issued"},rank=len(group)+1,added=True))
     items = groups.pop(str(day),[])
     return dict(day=str(day),generated=data["generated"],items=items,history=groups,winners=winners(data,day))

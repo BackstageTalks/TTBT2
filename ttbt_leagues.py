@@ -3,7 +3,7 @@
 A pick needs the model's probability, a price and the bookmaker's own favourite; the limits are private (leagues/model.json).
 Forecasts use results that started an hour ago or earlier. A player is joined only when exactly one archive ID has the same
 surname and initial. Results come from the API.SH day lists by the two player IDs and the start; nothing is guessed.
-Private files: leagues/ledger.json (issued picks are never changed, only settled) and leagues/today.json.gz.
+Private files: leagues/ledger.json (issued picks are never changed, only settled) and leagues/open-<day>.json.gz.
 """
 import csv
 import datetime as dt
@@ -35,6 +35,7 @@ HOUR = dt.timedelta(hours=1)
 CUTOFF = dt.timedelta(minutes=2)        # as for every Fortuna pick
 CATCH_UP = 10                           # missing past days read in one run
 MONTH = LIMIT-100                       # API.SH credits left for other work
+RESERVE = 20                            # stop when the provider itself reports fewer
 LATE = dt.timedelta(days=3)             # no result by then: the pick is void
 
 
@@ -52,7 +53,7 @@ def complete(sets, points):
     won = [0, 0]
     for a, b in points:
         high, low = max(a, b), min(a, b)
-        if 3 in won or not (high == 11 and low <= 9 or high > 11 and high-low == 2):
+        if 3 in won or low < 0 or not (high == 11 and low <= 9 or high > 11 and high-low == 2):
             return False
         won[b > a] += 1
     return won == list(sets)
@@ -99,13 +100,13 @@ def refresh(state, key, now, opener=None):
     opener = opener or build_opener(NoRedirect())
     folder, usage = state/'elite/apish/days', state/'elite/apish/state.json'
     book = load(usage)
-    month, today = now.strftime('%Y-%m'), now.date()
+    month, today, left = now.strftime('%Y-%m'), now.date(), None
     past = [ARCHIVE_END+dt.timedelta(days=i) for i in range(1, (today-ARCHIVE_END).days)]
     todo = [d for d in past if not (folder/f'{d}.json.gz').exists()]
     if now.hour < 4:    # yesterday's last matches may still be missing from its list
         todo = [d for d in todo if d < today-dt.timedelta(days=1)]
     for day in [*todo[-CATCH_UP:], *([today-dt.timedelta(days=1)] if now.hour < 4 else []), today]:
-        if book['used'].get(month, 0) >= MONTH:
+        if book['used'].get(month, 0) >= MONTH or left is not None and left <= RESERVE:
             return 'API.SH month limit'
         book['used'][month] = book['used'].get(month, 0)+1
         usage.write_text(json.dumps(book))
@@ -123,9 +124,12 @@ def refresh(state, key, now, opener=None):
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
         whole = day < today-dt.timedelta(days=now.hour < 4)
-        if whole and not any(from_list(rows).values()):
-            return 'API.SH day without results'       # not stored, read again later
-        pack(folder/f'{day}.json.gz' if whole else state/f'leagues/{"today" if day == today else "yesterday"}.json.gz', rows)
+        found = from_list(rows)
+        # A day without one of the leagues is used, but read again until three more days have passed.
+        whole = whole and (all(found.values()) or day < today-LATE)
+        pack(folder/f'{day}.json.gz' if whole else state/f'leagues/open-{day}.json.gz', rows)
+        if whole:
+            (state/f'leagues/open-{day}.json.gz').unlink(missing_ok=True)
     return None
 
 
@@ -133,11 +137,10 @@ def history(state):
     out = read_archive(state/ARCHIVE)
     paths = [p for p in sorted((state/'elite/apish/days').glob('20??-??-??.json.gz')) if p.name[:10] > str(ARCHIVE_END)]
     known = {p.name[:10] for p in paths}
-    paths += [p for p in (state/'leagues/yesterday.json.gz', state/'leagues/today.json.gz') if p.exists()]
+    paths += [p for p in sorted((state/'leagues').glob('open-*.json.gz')) if p.name[5:15] not in known]
     for path in paths:
         for code, rows in from_list(unpack(path)).items():
-            # A partial copy never repeats a day that is stored whole.
-            out[code] += rows if path.parent.name == 'days' else [r for r in rows if str(r[0].date()) not in known]
+            out[code] += rows
     for code, rows in out.items():
         seen = {}
         for r in sorted(rows, key=lambda r: r[0]):
@@ -275,7 +278,7 @@ def settle(ledger, results, now):
         meetings = [q for q in ledger.values() if q is not p and q['league'] == p['league'] and set(q['ids']) == set(p['ids'])]
         used = {q.get('result_start') for q in meetings}
         found = [(abs(r[0]-start), r) for r in results[code] if abs(r[0]-start) <= HOUR and set(r[1]) == set(p['ids'])
-                 and r[0].isoformat() not in used and all(abs(r[0]-start) < abs(r[0]-parse_time(q['start'])) for q in meetings)]
+                 and r[0] <= now and r[0].isoformat() not in used and all(abs(r[0]-start) < abs(r[0]-parse_time(q['start'])) for q in meetings)]
         found.sort(key=lambda f: f[0])
         if found and (len(found) == 1 or found[1][0]-found[0][0] >= HOUR/2):
             r = found[0][1]
@@ -331,7 +334,10 @@ def main(env=os.environ, state=Path('state')):
     settle(ledger, results, timestamp())
     code = turn(now)
     # Without fresh results the form of the day is unknown, so no pick is made.
-    if not problem:
+    today = [r for r in results[code] if r[0].date() == now.date()]
+    if not problem and not today and now.hour >= 10:
+        problems.append('no result of the league today')
+    elif not problem:
         try:
             events, seen = board(env, code)
             players = Players(results[code])
