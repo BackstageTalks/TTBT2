@@ -122,7 +122,7 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
     left = dict(json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))['shares'])
     opener, names = opener or build_opener(NoRedirect()), [n for n in left if n in keys]
     report = dict(day=today, started=clock().isoformat(), missing_keys=[n for n in KEYS if n not in keys], refused={},
-                  calls={}, stored=0, rows=0, empty=[], failed=[])
+                  calls={}, stored=0, rows=0, empty=[], failed=[], used_up=[])
     bad = 0
     for day, category in todo:
         while names and left[names[0]] <= 0:
@@ -149,9 +149,9 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
         bad = 0
         if remaining is not None and remaining <= KEEP:
             left[name] = 0
+            report['used_up'].append(name)
         if not rows:
-            report['empty'].append([day, category])
-            continue
+            report['empty'].append([day, category])     # stored as an empty list, so it is not asked again
         path = target(state, day, category)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(gzip.compress(json.dumps(rows, ensure_ascii=False).encode(), mtime=0))
@@ -160,7 +160,9 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
         pause(1.1)
     # Unused reservations go back, requests that were sent never do.
     reserved = json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))['shares']
-    save_usage(state, today, {n: used.get(n, 0)-reserved.get(n, 0)+report['calls'].get(n, 0) for n in {*used, *reserved}})
+    final = {n: used.get(n, 0)-reserved.get(n, 0)+report['calls'].get(n, 0) for n in {*used, *reserved}}
+    # The provider's own balance wins over this count, for the rest of the day.
+    save_usage(state, today, {**final, **{n: DAILY-KEEP for n in (*report['used_up'], *report['refused'])}})
     return report
 
 

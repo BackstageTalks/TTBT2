@@ -86,13 +86,21 @@ class Collect(unittest.TestCase):
         opener = Opener(HTTPError('u', 403, 'm', {}, None))
         report = self.run_(opener, dict(RAPIDAPI_KEY='a'))
         self.assertEqual((len(opener.requests), report['refused'], report['stored']), (1, {'RAPIDAPI_KEY': 403}, 0))
-        self.assertEqual(A.usage(self.state, TODAY), {'RAPIDAPI_KEY': 1})
+        self.assertEqual(A.usage(self.state, TODAY), {'RAPIDAPI_KEY': A.DAILY-A.KEEP})
         self.assertEqual(len(report['missing_keys']), 8)
 
     def test_low_balance_of_the_provider_stops_the_key(self):
         opener = Opener(Reply([event()], '5'))
         self.run_(opener, dict(RAPIDAPI_KEY='a'))
         self.assertEqual(len(opener.requests), 1)
+        opener = Opener()
+        self.run_(opener, dict(RAPIDAPI_KEY='a'))
+        self.assertEqual(opener.requests, [])
+
+    def test_an_empty_day_is_asked_once(self):
+        report = self.run_(Opener(Reply([]), Reply([])), dict(RAPIDAPI_KEY='a'))
+        self.assertEqual(len(report['empty']), 2)
+        self.assertEqual(self.run_(Opener(), dict(RAPIDAPI_KEY='a'))['calls'], {})
 
     def test_same_key_under_two_names_counts_once(self):
         self.assertEqual(list(A.accounts(dict(RAPIDAPI_KEY='a', RAPIDAPI_KEY_B='a'))), ['RAPIDAPI_KEY'])
