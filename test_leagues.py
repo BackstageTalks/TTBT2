@@ -297,6 +297,41 @@ class Registry(unittest.TestCase):
                 (folder/'ledger.json').write_text(json.dumps(ledger))
                 self.assertEqual(len(L.rows(Path(tmp))), int(mode == 'on'))
 
+    def test_removed_custom_league_recovers_from_cached_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            days = root/'elite/apish/days'
+            days.mkdir(parents=True)
+            data = Lists().row('Archive Men')
+            L.pack(days/'2020-01-02.json.gz', [data])
+            ledger = offer([event()])
+            pick, = ledger.values()
+            pick.update(league='Retired', api=data[4], start=data[1])
+            catalog, active, _ = L.registry({}, ledger)
+            self.assertFalse(active)
+            with patch.object(L, 'read_archive', return_value={k: [] for k in catalog}):
+                results = L.history(root, catalog)
+            self.assertEqual(L.settle(ledger, results, NOW+L.HOUR, catalog), 1)
+
+    def test_partial_day_retains_missing_fixture_until_late_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'elite/apish/days').mkdir(parents=True)
+            (root/'elite/apish/state.json').write_text(json.dumps(dict(used={})))
+            (root/'leagues').mkdir()
+            path = root/'leagues/open-2030-05-09.json.gz'
+            L.pack(path, [Lists().row(status='notstarted')])
+            other = Lists().row('TT Cup')
+            other[0] = 2
+            with patch.object(L, 'ARCHIVE_END', NOW.date()-2*dt.timedelta(days=1)), patch.object(
+                    L, 'compact', lambda r: r), patch.object(L, 'day_list', return_value=([other], 500)) as read:
+                L.refresh(root, 'test', NOW, object())
+                self.assertEqual(len(L.unpack(path)), 2)
+                read.return_value = ([Lists().row()], 490)
+                L.refresh(root, 'test', NOW+24*L.HOUR, object())
+                self.assertFalse(path.exists())
+                self.assertEqual(len(L.unpack(root/'elite/apish/days/2030-05-09.json.gz')), 2)
+
     def test_invalid_league_isolated(self):
         model = self.config('shadow')
         model['leagues']['setka']['weights'] = []

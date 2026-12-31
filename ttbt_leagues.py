@@ -195,7 +195,9 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
         empty = not rows
         if previous.exists():
             present = {r[0] for r in rows}
-            rows.extend(r for r in unpack(previous) if r[5] == 'finished' and r[0] not in present)
+            # Keep vanished fixtures pending through the late window too.
+            rows.extend(r for r in unpack(previous) if r[0] not in present and
+                        r[5] in ('finished', 'notstarted', 'inprogress', 'interrupted'))
         whole = day < today-dt.timedelta(days=now.hour < 4)
         if whole:
             # Empty league schedules are normal. Retry incomplete feeds and outstanding fixtures.
@@ -211,7 +213,9 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
             seen_path.write_text(json.dumps(seen))
         pack(folder/f'{day}.json.gz' if whole else state/f'leagues/open-{day}.json.gz', rows)
         if whole:
-            (state/f'leagues/open-{day}.json.gz').unlink(missing_ok=True)
+            previous.unlink(missing_ok=True)
+        if empty and day == today:
+            return 'empty API.SH day'
     return None
 
 
@@ -233,7 +237,8 @@ def history(state, catalog=LEAGUES):
     for code, rows in out.items():
         seen = {}
         for r in sorted(rows, key=lambda r: r[0]):
-            seen.setdefault((r[0], frozenset(r[2])), r)
+            pair = r[1] if code not in LEAGUES and all(r[1]) else r[2]
+            seen.setdefault((r[0], frozenset(pair)), r)
         out[code] = list(seen.values())
     return out
 
@@ -460,7 +465,8 @@ def main(env=os.environ, state=Path('state')):
     code = turn(now, active)
     audit = Counter()
     pending = any(p['score'] is None and not p.get('excluded') for p in ledger.values())
-    if any(p['league'] not in {v[0] for v in catalog.values()} and p['score'] is None
+    known_names = {v[0] for v in catalog.values()}
+    if any(p['league'] not in known_names and p['score'] is None
            and not p.get('excluded') for p in ledger.values()):
         problems.append('missing settlement mapping')
     if not active and not pending:
