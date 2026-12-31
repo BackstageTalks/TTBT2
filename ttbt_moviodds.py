@@ -43,8 +43,13 @@ def open_picks(ledger, now):
 
 def dates(pick, now):
     """UTC days in which this match may have ended so far."""
-    ends = [parse_time(pick['start'])+d for d in WINDOW]
-    return {end.date().isoformat() for end in ends if end <= now}
+    return {min(parse_time(pick['start'])+d, now).date().isoformat() for d in WINDOW}
+
+
+def crowded(ledger, pick):
+    """Another pick of the same two players within the hour: whose match it was cannot be told by names and time."""
+    return any(p is not pick and p['league'] == pick['league'] and set(p['ids']) == set(pick['ids'])
+               and abs(parse_time(p['start'])-parse_time(pick['start'])) <= WINDOW[1] for p in ledger.values())
 
 
 def match(pick, found, now):
@@ -71,7 +76,8 @@ def match(pick, found, now):
 def settle(ledger, found, now, read=None):
     """`read`: the days fetched completely; a pick that needs another day waits."""
     done, used = 0, {p.get('moviodds') for p in ledger.values()}-{None}
-    results = [(p, match(p, found, now)) for p in open_picks(ledger, now) if read is None or dates(p, now) <= set(read)]
+    results = [(p, match(p, found, now)) for p in open_picks(ledger, now)
+               if not crowded(ledger, p) and (read is None or dates(p, now) <= set(read))]
     ids = [r[1] for _, r in results if r]
     for pick, result in results:
         # One match belongs to one pick.

@@ -43,6 +43,10 @@ class Match(unittest.TestCase):
     def test_one_match_is_never_used_twice_and_a_result_is_never_replaced(self):
         ledger = dict(a=pick(), b=pick(START+dt.timedelta(minutes=5)))
         self.assertEqual(M.settle(ledger, [row()], NOW), 0)
+        for minutes, score in ((30, None), (-30, None), (120, [3, 1])):
+            ledger = dict(a=pick(START+dt.timedelta(minutes=minutes), score=[3, 0]), b=pick())
+            M.settle(ledger, [row()], NOW)
+            self.assertEqual(ledger['b']['score'], score)
         ledger = dict(a=pick(score=[0, 3], moviodds='9'), b=pick(START+dt.timedelta(minutes=5)))
         self.assertEqual(M.settle(ledger, [row()], NOW), 0)
         self.assertEqual(ledger['a']['score'], [0, 3])
@@ -100,6 +104,10 @@ class Run(unittest.TestCase):
         M.main(self.state, 'k', lambda day, key: self.days.append(day) or dict(state='complete', results=found if day == '2026-01-03' else []), lambda: now)
         ledger = json.loads((self.state/'leagues/ledger.json').read_text())
         self.assertEqual((self.days, ledger['a']['score'], ledger['b']['score']), (['2026-01-03', '2026-01-02'], None, [3, 1]))
+
+    def test_both_days_are_read_just_after_midnight(self):
+        self.main(pick(dt.datetime(2026, 1, 1, 23, 30, tzinfo=dt.timezone.utc)), now=dt.datetime(2026, 1, 2, 0, 5, tzinfo=dt.timezone.utc))
+        self.assertEqual(self.days, ['2026-01-02', '2026-01-01'])
 
     def test_count_is_saved_before_the_official_scores(self):
         text = Path('.github/workflows/settle.yml').read_text(encoding='utf8')
