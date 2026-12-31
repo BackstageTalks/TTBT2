@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import ttbt_allsports as A
+import ttbt_leagues as L
 
 TODAY = '2026-12-31'
 NOW = dt.datetime(2026, 12, 31, 12, tzinfo=dt.timezone.utc)
@@ -46,13 +47,13 @@ class Collect(unittest.TestCase):
         self.state = Path(tmp.name)
         path = self.state/A.ARCHIVE
         path.parent.mkdir(parents=True)
-        fields = 'source_match_id', 'league', 'scheduled_utc', 'source_home_id', 'source_away_id', 'sets_home', 'sets_away', 'set_scores'
+        fields = 'source_match_id', 'league', 'scheduled_utc', 'source_home_id', 'source_away_id', 'sets_home', 'sets_away', 'set_scores', 'home_name', 'away_name'
         with gzip.open(path, 'wt', encoding='utf8', newline='') as f:
             w = csv.writer(f)
             w.writerow(fields)
-            w.writerow(('7', 'Czech Liga Pro', '2026-07-01T10:00:00+00:00', '', '', 3, 0, '11-5 11-6 11-7'))
-            w.writerow(('8', 'Czech Liga Pro', '2026-07-02T10:00:00+00:00', '', '', 3, 0, '11-5 11-6 11-7'))
-            w.writerow(('9', 'Czech Liga Pro', '2026-07-03T10:00:00+00:00', '1', '2', 3, 0, '11-5 11-6 11-7'))
+            w.writerow(('7', 'Czech Liga Pro', '2026-07-01T10:00:00+00:00', '', '', 3, 0, '11-5 11-6 11-7', 'A B', 'C D'))
+            w.writerow(('8', 'Czech Liga Pro', '2026-07-02T10:00:00+00:00', '', '', 3, 0, '11-5 11-6 11-7', 'A B', 'C D'))
+            w.writerow(('9', 'Czech Liga Pro', '2026-07-03T10:00:00+00:00', '1', '2', 3, 0, '11-5 11-6 11-7', 'A B', 'C D'))
 
     def run_(self, opener, env, limit=6, categories=('1369',)):
         todo = A.plan(self.state, A.missing_days(self.state), categories, limit)
@@ -70,6 +71,12 @@ class Collect(unittest.TestCase):
         self.assertNotIn('secret', json.dumps(report))
         self.assertEqual(A.check(self.state), {'Czech Liga Pro': dict(without_id=2, found=2, exact=1, differs=1)})
         self.assertEqual(self.run_(Opener(), dict(RAPIDAPI_KEY='secret'))['calls'], {})      # nothing twice
+        # The model history gets the proven IDs only, stored IDs stay as they are.
+        before = L.read_archive(self.state/A.ARCHIVE)['czech']
+        after = L.read_archive(self.state/A.ARCHIVE, recovered=L.unpack(self.state/L.RECOVERED))['czech']
+        self.assertEqual([g[1] for g in before], [('', ''), ('', ''), ('1', '2')])
+        self.assertEqual([g[1] for g in after], [('1', '2'), ('', ''), ('1', '2')])
+        self.assertEqual([(g[0], *g[2:]) for g in before], [(g[0], *g[2:]) for g in after])
 
     def test_one_key_never_passes_its_daily_share(self):
         (self.state/A.ROOT).mkdir(parents=True)
