@@ -167,8 +167,10 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
 
 
 def check(state):
-    """Stored lists against the archive rows without IDs: same event ID, start, sets and points."""
-    found, by = {}, Counter()
+    """Stored lists against the archive rows without IDs: same event ID, start, sets and points.
+
+    The exact ones go to ids.json.gz, which ttbt_leagues.read_archive uses."""
+    found, by, proven = {}, Counter(), {}
     for path in (state/ROOT/'days').glob('*/*.json.gz'):
         for r in json.loads(gzip.decompress(path.read_bytes())):
             found[str(r[0])] = r
@@ -186,6 +188,10 @@ def check(state):
             exact = (dt.datetime.fromisoformat(r[1]) == dt.datetime.fromisoformat(x['scheduled_utc']) and all(r[8]) and r[8][0] != r[8][1]
                      and [str(v) for v in r[6]] == [x['sets_home'], x['sets_away']] and points == x['set_scores'])
             by[league, 'exact' if exact else 'differs'] += 1
+            if exact:
+                proven[x['source_match_id']] = [str(v) for v in r[8]]
+    if proven:
+        (state/ROOT/'ids.json.gz').write_bytes(gzip.compress(json.dumps(proven, sort_keys=True, separators=(',', ':')).encode(), mtime=0))
     return {league: {k: n for (q, k), n in sorted(by.items()) if q == league} for league in sorted({q for q, _ in by})}
 
 

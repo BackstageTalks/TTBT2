@@ -33,6 +33,7 @@ LEAGUES = {'czech': ('Czech Liga Pro', 'Czech Liga Pro - muži', 'czech liga pro
            'ttcup': ('TT Cup', 'TT Cup - muži', 'tt cup')}
 FIXTURE_LABELS = {'czech': 'Czech Liga Pro Czech Republic', 'ttcup': 'TT Cup Czech Republic'}
 ARCHIVE = 'research/tdb-apish-other-three/v1/matches.csv.gz'
+RECOVERED = 'research/allsports-history/v1/ids.json.gz'     # {event ID: player IDs} for archive rows stored without them
 ARCHIVE_END = dt.date(2026, 12, 23)     # last day of the archive; later days are read one by one
 HOUR = dt.timedelta(hours=1)
 CUTOFF = dt.timedelta(minutes=2)        # as for every Fortuna pick
@@ -117,8 +118,8 @@ def complete(sets, points):
     return won == list(sets)
 
 
-def read_archive(path, catalog=LEAGUES):
-    """{league: [(start, ids, names, sets, points)]}"""
+def read_archive(path, catalog=LEAGUES, recovered=None):
+    """{league: [(start, ids, names, sets, points)]}. `recovered` fills only rows without IDs, by the same event ID."""
     out = {k: [] for k in catalog}
     codes = {v[0]: k for k, v in catalog.items()}
     with gzip.open(path, 'rt', encoding='utf8') as f:
@@ -130,7 +131,10 @@ def read_archive(path, catalog=LEAGUES):
                 points = [tuple(map(int, p.split('-'))) for p in r['set_scores'].split()]
                 sets = int(r['sets_home']), int(r['sets_away'])
                 if complete(sets, points):
-                    out[code].append((parse_time(r['scheduled_utc']), (r['source_home_id'], r['source_away_id']),
+                    ids = r['source_home_id'], r['source_away_id']
+                    if not all(ids):
+                        ids = tuple((recovered or {}).get(r['source_match_id']) or ids)
+                    out[code].append((parse_time(r['scheduled_utc']), ids,
                                       (r['home_name'], r['away_name']), sets, points))
             except (TypeError, KeyError, ValueError, AttributeError):
                 continue
@@ -231,7 +235,8 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
 
 
 def history(state, catalog=LEAGUES):
-    out = read_archive(state/ARCHIVE, catalog)
+    path = state/RECOVERED
+    out = read_archive(state/ARCHIVE, catalog, unpack(path) if path.exists() else None)
     # Backfill additional competitions from existing full day lists, without provider requests.
     extra = {k: v for k, v in catalog.items() if not out[k] and k not in LEAGUES}
     if extra:
