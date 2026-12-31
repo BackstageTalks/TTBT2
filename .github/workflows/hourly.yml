@@ -5,6 +5,10 @@ name: TTBT TT hourly
 on:
   workflow_dispatch:
     inputs:
+      recovery_slot:
+        description: Optional UTC timestamp for a missing Fortuna clock
+        required: false
+        type: string
       book:
         description: Bookmaker to read; auto is Niké or Tipsport; leagues reads one configured league on Fortuna instead of TT Elite
         type: choice
@@ -34,6 +38,15 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh models
+      - name: Reject stale or previously covered recovery before reservation
+        if: inputs.recovery_slot != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVERY_SLOT: ${{ inputs.recovery_slot }}
+          READ_BOOK: ${{ inputs.book }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_clock.py
       - name: Reserve the most this run can spend before contacting provider
         id: reserve
         working-directory: state
@@ -125,6 +138,7 @@ jobs:
             git commit -m "Record $SLOT"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
           fi
+          bash ../scripts/verify-state.sh
       - name: Settle finished picks without Pulse
         id: settle
         if: always() && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
@@ -149,6 +163,10 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "Refresh verified TT results"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
+          fi
+          bash ../scripts/verify-state.sh
+          if test -f ../tt-conflict; then
+            echo "::warning::Official score disagrees with a stored result. Both receipts retained." >&3
           fi
           test ! -f ../tt-overdue
       - name: Report a failed read

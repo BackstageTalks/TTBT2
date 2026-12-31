@@ -248,11 +248,12 @@ class Settlement(unittest.TestCase):
             (folder/'daily150.json').write_text('[]')
             (root/'elite/official.json').write_text(json.dumps(final))
             api.save(root/'elite',{c[0]:dict(start=c[1],ids=c[8:10],score=[3,1],agreed=NOW.isoformat())})
-            marker = Path(d)/'tt-overdue'
+            marker = Path(d)/'tt-conflict'
             with patch.dict(os.environ,{},clear=True),patch.object(display,'timestamp',return_value=NOW),patch.object(display,'render'), \
                     patch.object(api,'refresh') as feeds:
                 display.refresh(root)
                 self.assertTrue(marker.exists())
+                self.assertFalse((Path(d)/"tt-overdue").exists())
                 marker.unlink()
                 display.refresh(root)
                 self.assertFalse(marker.exists())
