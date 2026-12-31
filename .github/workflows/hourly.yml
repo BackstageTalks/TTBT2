@@ -141,7 +141,7 @@ jobs:
           bash ../scripts/verify-state.sh
       - name: Settle finished picks without Pulse
         id: settle
-        if: always() && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
+        if: always() && inputs.recovery_slot == '' && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
           TTD: ${{ secrets.TTD }}
