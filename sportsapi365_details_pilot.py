@@ -179,6 +179,13 @@ def load_private_candidates(state,approved_manifest_sha):
         require(obj.get("schema")=="matchstat-details-candidate-v1" and obj.get("canonical_write") is False
                 and obj.get("candidate_sha256")==stats.sha(candidates),"manifest_integrity")
         stats.validate_pool(candidates)
+        # The approved file must explicitly inventory detail requests made
+        # outside this runner. The manifest digest covers the entire list.
+        external=obj["external_detail_provider_ids"]
+        require(isinstance(external,list),"manifest_integrity")
+        excluded={stats.validate_id(mid) for mid in external}
+        require(len(excluded)==len(external),"manifest_integrity")
+        candidates=[c for c in candidates if str(c["provider_id"]) not in excluded]
     except (ValueError,TypeError,KeyError,stats.Stop):
         raise Stop("manifest_integrity") from None
     return candidates
@@ -216,11 +223,34 @@ def http_fetch(mid,key,*,approved_live=False):
     except (ValueError,UnicodeError,stats.Stop): raise Stop("invalid_json") from None
     return status,headers,body
 
+def unclaimed_candidates(root, candidates):
+    """Exclude any previously reserved native event, including interrupted requests."""
+    stats.validate_pool(candidates)
+    directory=Path(root)/CLAIMS
+    claimed=set()
+    try:
+        if directory.exists():
+            for day in directory.iterdir():
+                require(day.is_dir() and not day.is_symlink() and
+                        dt.date.fromisoformat(day.name).isoformat()==day.name,"invalid_claim_history")
+                for path in day.iterdir():
+                    require(path.is_file() and not path.is_symlink() and
+                            re.fullmatch(r"claim-[0-9]{3}\.json",path.name),"invalid_claim_history")
+                    claim=stats.load_json(path)
+                    require(isinstance(claim,dict) and claim.get("schema")==SCHEMA and
+                            claim.get("utc_day")==day.name,"invalid_claim_history")
+                    claimed.add(stats.validate_id(claim["provider_id"]))
+    except (OSError,ValueError,TypeError,KeyError,stats.Stop):
+        raise Stop("invalid_claim_history") from None
+    return [c for c in candidates if str(c["provider_id"]) not in claimed]
+
 def pilot(root,writer,candidates,*,alias,key,max_calls,proof_resolver,fetcher,clock=utc_now):
     require(alias in ALIASES and isinstance(key,str) and bool(key),"single_alias_required")
     require(type(max_calls) is int and 1<=max_calls<=CAP,"invalid_call_cap")
     at=clock()
     require(not detail_claim_present(Path(root),at.date()),"detail_pilot_reserved_today")
+    candidates=unclaimed_candidates(root,candidates)
+    require(candidates,"no_unclaimed_candidates")
     used=history_usage(root,at.date(),alias,key)
     # This resolver is injected with synthetic proof in tests. Production resolver
     # fails closed, not a workflow-provided JSON/boolean or owner assertion.

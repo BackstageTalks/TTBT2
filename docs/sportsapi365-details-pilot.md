@@ -127,3 +127,22 @@ If this proposed patch is later merged, revert code/workflow changes only
 after confirming no same-day detail claims or requests remain to account
 for; never delete private claims/results to reopen quota. No production
 predictions, TDB, HDB or CDB changes.
+
+## Preflight for selective details
+
+Rebuild the approved private manifest with an explicit array named
+`external_detail_provider_ids`. Include every prior manual detail request,
+including the December browser probe. Do not copy IDs into public files.
+An older manifest without this list fails validation. Recompute the file
+digest and review the exact private inputs before use. Account for all
+external calls separately in fresh quota evidence. The ID list prevents
+repeat details and cannot prove remaining allowance. Previous days' claims
+also exclude events even if the request outcome was lost.
+
+For each eligible match, the four per-field counters record validated
+home and away set values for service and return wins and totals.
+They omit the redundant ALL period. These are counts against the
+point-only baseline, not verified net additions against a richer database.
+This pilot retains no training values. It cannot measure predictive lift.
+Any later model study needs separate approval, prior-match-only features
+and matched chronological holdouts with no same-match detail leakage.

@@ -86,6 +86,16 @@ class PilotTests(unittest.TestCase):
         return m.pilot(self.root,writer or self.writer,pool(50),alias=ALIAS,key=KEY,max_calls=max_calls,
                        proof_resolver=lambda *_:proof_data if proof_data is not None else proof(),
                        fetcher=fetcher or (lambda *a:(200,headers(),body())),clock=clock)
+    def test_previous_day_interrupted_claim_excluded(self):
+        day=(DAY-dt.timedelta(days=1)).isoformat()
+        path=self.root/CLAIMS/day/"claim-001.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(s.canonical({"schema":m.SCHEMA,"provider_id":1000,"utc_day":day}))
+        self.assertEqual(m.unclaimed_candidates(self.root,pool(3)),pool(3)[1:])
+        path.write_text("{}")
+        with self.assertRaisesRegex(m.Stop,"invalid_claim_history"):
+            self.run_pilot()
+
     def test_exact_29_plus_one_proof_30(self):
         calls=[]
         def fetch(mid,key):
@@ -101,6 +111,8 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(len(calls),29);self.assertEqual(len(set(calls)),29)
         self.assertEqual(r["attempts_including_proof"],30)
         self.assertEqual(r["counts"]["eligible_matches"],29)
+        for key in ("service_won_sides","service_total_sides","return_won_sides","return_total_sides"):
+            self.assertEqual(r["counts"][key],174)
         self.assertEqual(r["counts"]["new_independent_set_counts"],174)
         self.assertEqual(len(self.writer.paths),58)
         recorded=json.loads((self.root/self.writer.paths[-1]).read_bytes())
@@ -247,7 +259,11 @@ class GuardTests(unittest.TestCase):
             root=Path(d);p=root/m.MANIFEST;p.parent.mkdir(parents=True);candidates=pool(3)
             raw=s.canonical({"schema":"matchstat-details-candidate-v1","canonical_write":False,"candidates":candidates,"candidate_sha256":s.sha(candidates)})
             p.write_bytes(raw)
-            self.assertEqual(m.load_private_candidates(root,hashlib.sha256(raw).hexdigest()),candidates)
+            with self.assertRaisesRegex(m.Stop,"manifest_integrity"):
+                m.load_private_candidates(root,hashlib.sha256(raw).hexdigest())
+            raw=s.canonical({**json.loads(raw),"external_detail_provider_ids":[1000,9999]})
+            p.write_bytes(raw)
+            self.assertEqual(m.load_private_candidates(root,hashlib.sha256(raw).hexdigest()),candidates[1:])
     def test_actual_inherited_git_cas_offline(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);bare=root/"bare";checkout=root/"checkout";other=root/"other"

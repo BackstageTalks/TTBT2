@@ -106,6 +106,9 @@ def audit_statistics(body, points):
     require(tuple(map(sum,zip(*sets)))==by_period["ALL"],"inconsistent_full_vs_sets")
     return {"eligible_matches":1, "validated_sets":len(points),
             "validated_numeric_cells":8*(len(points)+1),
+            # Per-field counts exclude ALL, which repeats the set sums.
+            "service_won_sides":2*len(points), "service_total_sides":2*len(points),
+            "return_won_sides":2*len(points), "return_total_sides":2*len(points),
             "new_nonduplicate_set_cells":8*len(points),
             "new_independent_set_counts":2*len(points)}
 
@@ -142,4 +145,3 @@ def select(pool,n):
             out.append(groups[day].pop(0))
             if not groups[day]:del groups[day]
     return out
-
