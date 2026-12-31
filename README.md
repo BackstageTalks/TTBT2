@@ -104,8 +104,21 @@ bookmaker checks them. The two hour limit of every price and issue check is unch
 
 ## Czech Liga Pro and TT Cup
 
-`hourly.yml` with `book=leagues` reads one Fortuna board, Czech Liga Pro in even and TT Cup in odd hours, instead of the TT Elite
+`hourly.yml` with `book=leagues` reads one Fortuna board (legacy rotation: Czech Liga Pro even, TT Cup odd), instead of the TT Elite
 board of Fortuna. It uses the same key, reservation and monthly cap. Before the board it reads today's API.SH day list and up to ten
 missing past days, one credit each; without it no pick is made. `ttbt_leagues.py` rates the players, adds picks to the private
 `leagues/ledger.json` and settles them by both player IDs and the start. The limits and weights are private (`leagues/model.json`).
 TT Elite, its models, TOP and LOCKS are not touched; on the page the new picks follow the TT Elite rows of the day.
+
+
+The private model may add an ordered list of codes in `order` and overrides in `leagues`, keyed by code.
+Each entry needs `mode` (off by default, shadow or on), `probability`, `price`, `games` and a five-element
+`weights` array. The original pair alone retain their old top-level settings when no override exists.
+Setka Cup (`setka`) has a built-in identity only. Other codes need unique `name`, `fortuna` and exact
+`api` labels and verified best-of-five results. Verify reader support before public activation.
+Active codes follow the configured order, then insertion order, indexed by Bratislava hour modulo count.
+Each mode splits its daily allowance among its participants. Live rows also respect current Elite occupancy.
+Later Elite additions keep display priority. Shadow rows stay marked for life and never enter TTBT.json.
+Removing an entry stops new issuance. Pending picks retain their result mapping.
+Private `leagues/runs.jsonl` records first rejection per event and settlement counts across leagues.
+The first run of the next local date checks yesterday's scheduled codes for zero issuance.

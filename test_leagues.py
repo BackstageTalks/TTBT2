@@ -153,9 +153,9 @@ class Lists(unittest.TestCase):
         self.assertEqual([d for d, _ in asked], ['2030-05-07', '2030-05-08', '2030-05-09', '2030-05-10'])
         self.assertEqual(files, ['2030-05-07.json.gz', '2030-05-08.json.gz', 'open-2030-05-09.json.gz', 'open-2030-05-10.json.gz'])
 
-    def test_a_day_without_one_league_is_not_final(self):
+    def test_a_day_without_one_league_is_final(self):
         problem, asked, _, files = self.read(NOW, leagues=('TT Cup',))
-        self.assertEqual((problem, len(asked), files), (None, 4, ['open-2030-05-07.json.gz', 'open-2030-05-08.json.gz', 'open-2030-05-09.json.gz', 'open-2030-05-10.json.gz']))
+        self.assertEqual((problem, len(asked), files), (None, 4, ['2030-05-07.json.gz', '2030-05-08.json.gz', '2030-05-09.json.gz', 'open-2030-05-10.json.gz']))
         self.assertFalse(L.complete((3, 0), [(11, -5), (11, 6), (11, 7)]))
 
     def test_open_match_keeps_the_day_open_and_is_read_once_a_day(self):
@@ -258,6 +258,72 @@ class Page(unittest.TestCase):
         many = project(dict(generated=NOW.isoformat(), leagues=rows, daily150={'5': {'items': [dict(elite, rank=i) for i in range(1, 101)]}}), NOW.date())['items']
         self.assertEqual(len(many), 100)
         self.assertEqual(set(items[1]), {'league', 'start', 'players', 'side', 'probability', 'price', 'observed', 'book', 'score', 'rank', 'added'})
+
+
+
+class Registry(unittest.TestCase):
+    def config(self, mode):
+        return dict(RULE, order=['setka', 'ttcup', 'czech'],
+                    leagues={'setka': dict(RULE, weights=RULE['weights']['czech'], mode=mode)})
+
+    def test_order_and_legacy(self):
+        for model in (RULE, self.config('off'), dict(RULE, leagues={'setka': {}})):
+            _, active, errors = L.registry(model, {})
+            self.assertFalse(errors)
+            self.assertEqual(list(active), model.get('order', ['czech', 'ttcup'])[-2:])
+        self.assertIsNone(L.turn(NOW, L.registry({}, {})[1]))
+        self.assertEqual([L.turn(NOW + i*L.HOUR, L.registry(RULE, {})[1]) for i in range(24)],
+                         [L.turn(NOW + i*L.HOUR) for i in range(24)])
+        self.assertEqual(list(L.registry(self.config('shadow'), {})[1]), ['setka', 'ttcup', 'czech'])
+
+    def test_private_mode_survives_switch_and_settles(self):
+        for mode in ('shadow', 'on'):
+            catalog, active, _ = L.registry(self.config(mode), {})
+            ledger, players, audit = {}, L.Players(games()), L.Counter()
+            row = event(league=catalog['setka'][1])
+            L.issue(ledger, 'setka', [row], NOW, L.rate(games(), players, NOW), players,
+                    active['setka'], lambda: NOW, catalog=catalog, audit=audit)
+            self.assertEqual(audit, dict(offered=1, issued=1))
+            p, = ledger.values()
+            catalog, active, _ = L.registry(self.config('off'), ledger)
+            self.assertNotIn('setka', active)
+            result = (L.parse_time(p['start']), tuple(p['ids']), p['players'], *WIN)
+            ledger['unknown'] = dict(p, league='unknown')
+            self.assertEqual(L.settle(ledger, {'setka': [result]}, NOW+2*L.HOUR, catalog), 1)
+            del ledger['unknown']
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)/'leagues'
+                folder.mkdir()
+                (folder/'ledger.json').write_text(json.dumps(ledger))
+                self.assertEqual(len(L.rows(Path(tmp))), int(mode == 'on'))
+
+    def test_invalid_league_isolated(self):
+        model = self.config('shadow')
+        model['leagues']['setka']['weights'] = []
+        _, active, errors = L.registry(model, {})
+        self.assertTrue(errors)
+        self.assertEqual(set(active), set(L.LEAGUES))
+        rows = [Lists().row('TT Cup'), Lists().row('Setka Cup Ukraine', points=[('x', 1)]), []]
+        self.assertEqual(len(L.from_list(rows, {**L.LEAGUES, **L.CANDIDATES})['ttcup']), 1)
+
+    def test_fair_share_and_elite_capacity(self):
+        players = L.Players(games())
+        for size in (2, 3, 4):
+            peers = ['czech', 'ttcup', 'setka', 'extra'][:size]
+            for capacity in (L.DAY_LIMIT, 6, 0):
+                ledger = {}
+                quota = -(-capacity // size)
+                for i in range(quota):
+                    ledger[str(i)] = dict(start=NOW.isoformat(), ids=['x', str(i)], league='Czech Liga Pro')
+                audit = L.Counter()
+                L.issue(ledger, 'czech', [event()], NOW, L.rate(games(), players, NOW), players, RULE,
+                        lambda: NOW, peers=peers, audit=audit, elite={L.betting_day(NOW): 100-capacity})
+                self.assertEqual(audit['limit'], 1)
+                if capacity:
+                    L.issue(ledger, 'ttcup', [event(league=L.LEAGUES['ttcup'][1])], NOW,
+                            L.rate(games(), players, NOW), players, RULE, lambda: NOW, peers=peers,
+                            audit=audit, elite={L.betting_day(NOW): 100-capacity})
+                    self.assertEqual(audit['issued'], 1)
 
 
 if __name__ == '__main__':
