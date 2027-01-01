@@ -1,8 +1,8 @@
 """Configured Fortuna leagues share one board slot and API.SH day lists.
 
 A pick needs the model's probability, a price and the bookmaker's own favourite; the limits are private (leagues/model.json).
-Forecasts use results that started an hour ago or earlier. A player is joined only when exactly one archive ID has the same
-surname and initial. Results come from the API.SH day lists by the two player IDs and the start; nothing is guessed.
+Forecasts use results that started an hour ago or earlier. Ambiguous archive IDs need a unique scheduled
+fixture with an independently identified opponent. Results come from the API.SH day lists by the two player IDs and the start; nothing is guessed.
 Private files: leagues/ledger.json (issued picks are never changed, only settled) and leagues/open-<day>.json.gz.
 """
 import csv
@@ -31,7 +31,9 @@ from ttbt_top5 import betting_day
 BOOK = 'Fortuna SK'
 LEAGUES = {'czech': ('Czech Liga Pro', 'Czech Liga Pro - muži', 'czech liga pro'),
            'ttcup': ('TT Cup', 'TT Cup - muži', 'tt cup')}
+FIXTURE_LABELS = {'czech': 'Czech Liga Pro Czech Republic', 'ttcup': 'TT Cup Czech Republic'}
 ARCHIVE = 'research/tdb-apish-other-three/v1/matches.csv.gz'
+RECOVERED = 'research/allsports-history/v1/ids.json.gz'     # {event ID: player IDs} for archive rows stored without them
 ARCHIVE_END = dt.date(2026, 12, 23)     # last day of the archive; later days are read one by one
 HOUR = dt.timedelta(hours=1)
 CUTOFF = dt.timedelta(minutes=2)        # as for every Fortuna pick
@@ -40,6 +42,7 @@ MONTH = LIMIT-100                       # API.SH credits left for other work
 RESERVE = 20                            # stop when the provider itself reports fewer
 DAY_LIMIT = 40                          # picks a day; the page takes 100 with TT Elite
 LATE = dt.timedelta(days=3)             # no result by then: the pick is void
+FIRST = dt.timedelta(minutes=75)         # with MoviOdds on, API.SH decides only picks still open this long after the start
 
 
 CANDIDATES = {'setka': ('Setka Cup', 'Setka Cup - muži', 'Setka Cup Ukraine')}
@@ -115,8 +118,8 @@ def complete(sets, points):
     return won == list(sets)
 
 
-def read_archive(path, catalog=LEAGUES):
-    """{league: [(start, ids, names, sets, points)]}"""
+def read_archive(path, catalog=LEAGUES, recovered=None):
+    """{league: [(start, ids, names, sets, points)]}. `recovered` fills only rows without IDs, by the same event ID."""
     out = {k: [] for k in catalog}
     codes = {v[0]: k for k, v in catalog.items()}
     with gzip.open(path, 'rt', encoding='utf8') as f:
@@ -128,7 +131,10 @@ def read_archive(path, catalog=LEAGUES):
                 points = [tuple(map(int, p.split('-'))) for p in r['set_scores'].split()]
                 sets = int(r['sets_home']), int(r['sets_away'])
                 if complete(sets, points):
-                    out[code].append((parse_time(r['scheduled_utc']), (r['source_home_id'], r['source_away_id']),
+                    ids = r['source_home_id'], r['source_away_id']
+                    if not all(ids):
+                        ids = tuple((recovered or {}).get(r['source_match_id']) or ids)
+                    out[code].append((parse_time(r['scheduled_utc']), ids,
                                       (r['home_name'], r['away_name']), sets, points))
             except (TypeError, KeyError, ValueError, AttributeError):
                 continue
@@ -229,7 +235,8 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
 
 
 def history(state, catalog=LEAGUES):
-    out = read_archive(state/ARCHIVE, catalog)
+    path = state/RECOVERED
+    out = read_archive(state/ARCHIVE, catalog, unpack(path) if path.exists() else None)
     # Backfill additional competitions from existing full day lists, without provider requests.
     extra = {k: v for k, v in catalog.items() if not out[k] and k not in LEAGUES}
     if extra:
@@ -275,18 +282,95 @@ def same(a, b):
 class Players:
     def __init__(self, games):
         self.ids = defaultdict(set)
+        self.unlinked = set()
         for _, ids, names, _, _ in games:
             for uid, name in zip(ids, names):
                 if uid:
                     self.ids[tokens(name)].add(uid)
+                elif isinstance(name, str):
+                    self.unlinked.add(tokens(name))
         self.cache = {}
 
-    def find(self, name):
+    def candidates(self, name):
         key = tokens(name)
         if key not in self.cache:
-            found = {uid for other, ids in self.ids.items() if same(key, other) for uid in ids}
-            self.cache[key] = found.pop() if len(found) == 1 else None
+            self.cache[key] = frozenset(uid for other, ids in self.ids.items() if same(key, other) for uid in ids)
         return self.cache[key]
+
+    def find(self, name):
+        found = self.candidates(name)
+        return next(iter(found)) if len(found) == 1 else None
+
+
+def fixture_identity(code, row, start, players, board_rows, schedule):
+    """No alias learning. Only disambiguate one side of this specific fixture."""
+    names = [row['home'], row['away']]
+    choices = [players.candidates(n) for n in names]
+    evidence = dict(event=row['eventId'], start=start.isoformat(), names=names,
+                    candidates=[sorted(c) for c in choices])
+
+    def reject(reason):
+        return None, dict(evidence, reason=reason)
+
+    if not all(choices):
+        # Distinguish a known spelling with no native ID from an absent spelling.
+        evidence['missing'] = [
+            'seen_without_id' if any(same(tokens(n), x) for x in players.unlinked) else 'unknown_spelling'
+            for n, ids in zip(names, choices) if not ids]
+        return reject('no_archive_match')
+    if choices[0] & choices[1]:
+        return reject('overlapping_ids')
+    if min(map(len, choices)) != 1:
+        return reject('both_ambiguous')
+    if code not in FIXTURE_LABELS or not schedule:
+        return reject('no_schedule')
+    anchor = next(iter(min(choices, key=len)))
+    # Never use the same participant twice on simultaneous board rows.
+    possible = choices[0] | choices[1]
+    for other in board_rows:
+        if other is row or other.get('league') != row['league']:
+            continue
+        try:
+            if parse_time(other['startTime']) == start and any(
+                    possible & players.candidates(other[k]) for k in ('home', 'away')):
+                return reject('board_conflict')
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return reject('invalid_board_peer')
+
+    matches = []
+    appearances = Counter()
+    event_counts = Counter(str(r[0]) for r in schedule if isinstance(r, list) and r)
+    for r in schedule:
+        try:
+            if r[4] != FIXTURE_LABELS[code] or parse_time(r[1]) != start:
+                continue
+            ids = r[8] if len(r) > 8 else None
+            valid = (isinstance(ids, list) and len(ids) == 2 and
+                     all(type(i) in (str, int) and re.fullmatch(r'[1-9][0-9]*', str(i)) for i in ids))
+            pair = list(map(str, ids)) if valid else []
+            appearances.update(pair)
+            if not valid and any(possible & players.candidates(n) for n in r[2:4]):
+                return reject('unusable_fixture')
+            if anchor not in pair and not any(anchor in players.candidates(n) for n in r[2:4]):
+                continue
+            if (not valid or len(set(pair)) != 2 or type(r[0]) is not int
+                    or r[0] <= 0 or event_counts[str(r[0])] != 1
+                    or r[5] != 'notstarted'):
+                return reject('unusable_fixture')
+            orders = [order for order in ((0, 1), (1, 0))
+                      if all(pair[j] in choices[i] and same(tokens(names[i]), tokens(r[2+j]))
+                             for i, j in enumerate(order))]
+            if len(orders) != 1:
+                return reject('fixture_conflict')
+            matches.append((str(r[0]), [pair[j] for j in orders[0]]))
+        except (IndexError, TypeError, KeyError, ValueError, AttributeError):
+            return reject('invalid_schedule')
+    if len(matches) != 1:
+        return reject('multiple_fixtures' if matches else 'no_exact_fixture')
+    event, pair = matches[0]
+    if any(appearances[uid] != 1 for uid in pair):
+        return reject('simultaneous_appearances')
+    return pair, dict(evidence, reason='confirmed', fixture=event, ids=pair)
 
 
 class Form:
@@ -334,7 +418,8 @@ def probability(weights, features):
 
 # ---- offer and settlement ----
 
-def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, catalog=LEAGUES, audit=None, elite=None):
+def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, catalog=LEAGUES, audit=None, elite=None,
+          schedule=(), identities=None):
     """Add new picks. An issued pick is never replaced, also when the board repeats or moves the match."""
     name, board_name, api = catalog[code]
     audit = Counter() if audit is None else audit
@@ -360,9 +445,15 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, cat
         except (KeyError, TypeError, ValueError, AttributeError):
             audit['invalid'] += 1
             continue
+        fixture = None
         if None in people or people[0] == people[1]:
-            audit['name'] += 1
-            continue
+            people, evidence = fixture_identity(code, r, start, players, rows, schedule)
+            if identities is not None:
+                identities.append(evidence)
+            if not people:
+                audit['name'] += 1
+                continue
+            fixture = evidence['fixture']
         if min(form.games[p] for p in people) < rule['games']:
             audit['games'] += 1
             continue
@@ -397,6 +488,8 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, cat
             continue
         ledger['fortuna:'+key] = dict(league=name, start=start.isoformat(), players=names, ids=people, side=side, probability=round(max(p, 1-p), 6),
                                       price=prices[side], observed=seen.isoformat(), issued=now.isoformat(), book=BOOK, score=None)
+        if fixture:
+            ledger['fortuna:'+key]['fixture'] = fixture
         if code not in LEAGUES:
             ledger['fortuna:'+key]['api'] = api
         if shadow:
@@ -406,21 +499,35 @@ def issue(ledger, code, rows, seen, form, players, rule, clock=timestamp, *, cat
     return new
 
 
-def settle(ledger, results, now, catalog=LEAGUES):
-    done = 0
+def settle(ledger, results, now, catalog=LEAGUES, state=None, moviodds=False):
+    done, fixtures = 0, {}
     for p in ledger.values():
         if p['score'] is not None or p.get('excluded'):
             continue
         start, code = parse_time(p['start']), next((k for k, v in catalog.items() if v[0] == p['league']), None)
         if code is None or code not in results:
             continue
-        if now < start+HOUR/3:
+        if now < start+HOUR/3 or moviodds and not p.get('fixture') and now < start+FIRST:
             continue
         # One result belongs to one pick: the nearest of these two players, and only once.
         meetings = [q for q in ledger.values() if q is not p and q['league'] == p['league'] and set(q['ids']) == set(p['ids'])]
         used = {q.get('result_start') for q in meetings}
+        # MoviOdds knows no start: near its result the owner of an API.SH row cannot be told, the pick stays open.
+        if any(q.get('moviodds') and abs(parse_time(q['start'])-start) <= 2*HOUR for q in meetings):
+            if now > start+LATE:
+                p['excluded'] = True
+            continue
         found = [(abs(r[0]-start), r) for r in results[code] if abs(r[0]-start) <= HOUR and set(r[1]) == set(p['ids'])
                  and r[0] <= now and r[0].isoformat() not in used and all(abs(r[0]-start) < abs(r[0]-parse_time(q['start'])) for q in meetings)]
+        if p.get('fixture'):
+            # Never substitute a later meeting, even if the player IDs are the same.
+            source = start.date(), code
+            if source not in fixtures:
+                rows = study_day(state, start.date()) if state is not None else []
+                fixtures[source] = day_events(rows, FIXTURE_LABELS[code])
+            event = fixtures[source].get(p['fixture'])
+            verified = from_list([event[2]], {code: catalog[code]})[code] if event else []
+            found = [(delta, r) for delta, r in found if r in verified and r[0] > parse_time(p['issued'])]
         found.sort(key=lambda f: f[0])
         if found and (len(found) == 1 or found[1][0]-found[0][0] >= HOUR/2):
             r = found[0][1]
@@ -460,7 +567,7 @@ def board(env, code, opener=None, pause=time.sleep, clock=timestamp, catalog=LEA
             pause(GAP)
 
 
-def study_events(rows, api):
+def day_events(rows, api):
     """Only unambiguous API event and player IDs. No name fallback or price inference."""
     events = {}
     counts = Counter(str(r[0]) for r in rows if isinstance(r, list) and r)
@@ -495,7 +602,7 @@ def resolve_study(state, records, now):
             continue
         source = start.date(), p['api']
         if source not in by_source:
-            by_source[source] = study_events(study_day(state, source[0]), source[1])
+            by_source[source] = day_events(study_day(state, source[0]), source[1])
         event = by_source[source].get(key)
         if event:
             actual, ids, row = event
@@ -519,7 +626,7 @@ def forecast_study(records, code, rule, catalog, games, rows, observed, clock):
     weights = rule['weights'][code]
     version = hashlib.sha256(json.dumps(weights, separators=(',', ':')).encode()).hexdigest()
     pairs = {(parse_time(p['start']), frozenset(p['ids'])) for p in records.values()}
-    for key, (start, ids, row) in sorted(study_events(rows, api).items(), key=lambda item: item[1][0]):
+    for key, (start, ids, row) in sorted(day_events(rows, api).items(), key=lambda item: item[1][0]):
         pair = start, frozenset(ids)
         if row[5] != 'notstarted' or start <= observed+CUTOFF or start.date() != observed.date():
             continue
@@ -580,10 +687,37 @@ def run_studies(state, catalog, studies, observed, problems):
         problems.append(f'study {type(error).__name__}')
 
 
-def record_run(folder, now, code, active, audit, problems):
+def stale_schedule(code, schedule, events, seen):
+    """Compare same-day starts only. Never fetch, infer results or change issuance."""
+    if code not in FIXTURE_LABELS:
+        return False
+    last = None
+    for row in schedule:
+        try:
+            if row[4] != FIXTURE_LABELS[code]:
+                continue
+            start = parse_time(row[1])
+            if start.date() == seen.date() and (last is None or start > last):
+                last = start
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            continue
+    if last is None or seen - last <= 3 * HOUR:
+        return False
+    for event in events:
+        try:
+            start = parse_time(event['startTime'])
+            if (event['league'] == LEAGUES[code][1] and event['live'] is False
+                    and seen < start and start.date() == seen.date()):
+                return True
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return False
+
+
+def record_run(folder, now, code, active, audit, problems, identities=()):
     with (folder/'runs.jsonl').open('a', encoding='utf8') as log:
         print(json.dumps(dict(time=now.isoformat(), code=code, mode=active[code]['mode'] if code else 'off',
-                              counts=audit, errors=problems)), file=log)
+                              counts=audit, errors=problems, identities=identities)), file=log)
     print(problems or 'ok')
     return int(bool(problems))
 
@@ -629,7 +763,8 @@ def main(env=os.environ, state=Path('state')):
     if problem:
         problems.append(problem)
     results = history(state, relevant)
-    audit['settled'] = settle(ledger, results, timestamp(), catalog)
+    identities = []
+    audit['settled'] = settle(ledger, results, timestamp(), catalog, state, env.get('TTBT_MOVIODDS') == 'on')
     if code and not problem:
         try:
             rule = active[code]
@@ -644,8 +779,13 @@ def main(env=os.environ, state=Path('state')):
                 if (state/'TTBT.json').exists():
                     daily = load(state/'TTBT.json')['daily150']
                     elite.update(betting_day(parse_time(p['start'])) for p in (daily.get('all') or daily['5'])['items'])
+                schedule = study_day(state, now.date()) if code in FIXTURE_LABELS else ()
                 issue(ledger, code, events, seen, rate(results[code], players, seen), players, rule,
-                      catalog=catalog, audit=audit, elite=elite)
+                      catalog=catalog, audit=audit, elite=elite, identities=identities,
+                      schedule=schedule)
+                if stale_schedule(code, schedule, events, seen):
+                    audit['stale_schedule'] += 1
+                    Path('capture/league-stale').touch()
         except Exception as error:
             problems.append(f'board {type(error).__name__}')
     path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
@@ -666,7 +806,7 @@ def main(env=os.environ, state=Path('state')):
         check.write_text(json.dumps(dict(day=str(previous), zero=empty)))
         if empty:
             Path('capture/league-zero').touch()
-    return record_run(folder, now, code, active, audit, problems)
+    return record_run(folder, now, code, active, audit, problems, identities)
 
 
 if __name__ == '__main__':

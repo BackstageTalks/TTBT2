@@ -96,12 +96,14 @@ jobs:
           PULSE_BT: ${{ env.BOOK == 'tipsport' && secrets.PULSE_BT || '' }}
           READ: ${{ inputs.book }}
           ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
+          TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
         run: |
           source scripts/quiet.sh
           mkdir capture
           # A failed read is reported at the end, after the rest is saved.
           if test "$READ" = leagues; then
             python3 ttbt_leagues.py || touch board-failed
+            test ! -f capture/league-stale || echo "::warning::Future league offers but schedule ends over three hours ago" >&3
             test ! -f capture/league-zero || echo "::warning::A scheduled TT league issued no picks yesterday" >&3
             python3 ttbt_budget.py state/claims "$SLOT" "$BOOK" --record capture/spent
             exit 0

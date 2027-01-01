@@ -85,6 +85,112 @@ class Offer(unittest.TestCase):
         self.assertEqual(form.games['1'], 4)
 
 
+class FixtureIdentity(unittest.TestCase):
+    def setUp(self):
+        self.games = games()+games(strong='9', weak='8', n=1)
+        # Only the first player's name is shared.
+        last = self.games[-1]
+        self.games[-1] = (last[0], last[1], ('Testak A.', 'Treti C.'), *WIN)
+        self.players = L.Players(self.games)
+        self.row = event()
+        self.start = L.parse_time(self.row['startTime'])
+        self.fixture = [71, self.row['startTime'], 'Testak A.', 'Vzorny B.',
+                        L.FIXTURE_LABELS['czech'], 'notstarted', [0, 0], [], [1, 2]]
+
+    def offer(self, schedule, rows=None, rule=RULE):
+        ledger, self.audit, self.log = {}, L.Counter(), []
+        L.issue(ledger, 'czech', rows or [self.row], NOW, L.rate(self.games, self.players, NOW),
+                self.players, rule, lambda: NOW, schedule=schedule, audit=self.audit, identities=self.log)
+        return ledger
+
+    def test_exact_fixture_both_orders_without_learning_alias(self):
+        for order in (False, True):
+            f = self.fixture.copy()
+            if order:
+                f[2:4], f[8] = f[2:4][::-1], f[8][::-1]
+            pick, = self.offer([f]).values()
+            self.assertEqual((pick['ids'], pick['fixture']), (['1', '2'], '71'))
+            self.assertEqual(self.log[0]['reason'], 'confirmed')
+            self.assertIsNone(self.players.find('Testak A.'))
+            self.assertEqual(self.audit['name'], 0)
+        self.assertFalse(self.offer([], [event(2, start=self.start+2*L.HOUR)]))
+        self.assertEqual(self.audit['name'], 1)
+
+    def test_mismatch_and_conflicting_rows_fail_closed(self):
+        for field, value in [(0, None), (1, (self.start+dt.timedelta(seconds=1)).isoformat()),
+                             (2, 'Other A.'), (3, 'Other B.'), (4, 'TT Cup Czech Republic'),
+                             (4, 'Czech Liga Pro Women'), (5, 'finished'), (5, 'inprogress'),
+                             (8, [None, 2]), (8, [99, 2]), (8, [1, 1]), (8, [True, 2])]:
+            f = self.fixture.copy()
+            f[field] = value
+            with self.subTest(field=field, value=value):
+                self.assertFalse(self.offer([f]))
+                self.assertEqual(self.audit['name'], 1)
+        for ids in ([9, 2], [1, 2], [None, 2], [1, 8]):
+            f = self.fixture.copy()
+            f[0], f[8] = 72, ids
+            if ids == [1, 8]:
+                f[3] = 'Treti C.'
+            self.assertFalse(self.offer([self.fixture, f]))
+        self.assertFalse(self.offer([self.fixture]*2))
+        self.assertFalse(self.offer([self.fixture], [self.row, event(2)]))
+        self.assertEqual(self.log[0]['reason'], 'board_conflict')
+
+    def test_missing_and_two_ambiguous_names_stay_unresolved(self):
+        self.assertFalse(self.offer([self.fixture], [event(home='Other A.')]))
+        self.assertEqual(self.log[0]['reason'], 'no_archive_match')
+        self.assertEqual(self.log[0]['missing'], ['unknown_spelling'])
+        missing = (NOW, ('', '2'), ('Other A.', 'Vzorny B.'), *WIN)
+        self.players = L.Players(self.games+[missing])
+        self.assertFalse(self.offer([self.fixture], [event(home='Other A.')]))
+        self.assertEqual(self.log[0]['missing'], ['seen_without_id'])
+        self.players = L.Players(self.games+games(strong='9', weak='8'))
+        self.assertFalse(self.offer([self.fixture]))
+        self.assertEqual(self.log[0]['reason'], 'both_ambiguous')
+        self.assertFalse(self.offer([self.fixture], [event(home='Vzorny B.')]))
+        self.assertEqual(self.log[0]['reason'], 'overlapping_ids')
+
+    def test_filters_still_apply_and_evidence_stays_private(self):
+        self.assertFalse(self.offer([self.fixture], rule=dict(RULE, games=100)))
+        self.assertEqual(self.audit['games'], 1)
+        self.assertFalse(self.offer([self.fixture], [event(prices=(2.2, 1.6))]))
+        self.assertEqual(self.audit['favourite'], 1)
+        ledger = self.offer([self.fixture])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root/'leagues'
+            folder.mkdir()
+            (folder/'ledger.json').write_text(json.dumps(ledger))
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                L.record_run(folder, NOW, 'czech', {'czech': {'mode': 'on'}}, self.audit, [], self.log)
+            self.assertNotIn('Testak', out.getvalue())
+            self.assertEqual(json.loads((folder/'runs.jsonl').read_text())['identities'], self.log)
+            self.assertFalse({'fixture','candidates','identities','ids'} & L.rows(root)[0].keys())
+
+    def test_tt_cup_uses_its_own_schedule_and_unique_rows_need_no_fixture(self):
+        row = event(league=L.LEAGUES['ttcup'][1])
+        fixture = self.fixture.copy()
+        fixture[4] = L.FIXTURE_LABELS['ttcup']
+        pair, _ = L.fixture_identity('ttcup', row, self.start, self.players, [row], [fixture])
+        self.assertEqual(pair, ['1', '2'])
+        self.assertIsNone(L.fixture_identity('ttcup', row, self.start, self.players, [row], [self.fixture])[0])
+        self.games = games()
+        self.players = L.Players(self.games)
+        self.assertEqual(self.offer([]), offer([event()]))
+        self.assertEqual(self.log, [])
+
+    def test_settlement_requires_the_confirmed_event(self):
+        ledger = self.offer([self.fixture])
+        f = self.fixture.copy()
+        f[5:8] = ['finished', list(WIN[0]), [list(pair) for pair in WIN[1]]]
+        results = L.from_list([f])
+        with patch.object(L, 'study_day', return_value=[f]):
+            f[0] = 72
+            self.assertEqual(L.settle(ledger, results, NOW+2*L.HOUR, state=Path('.')), 0)
+            f[0] = 71
+            self.assertEqual(L.settle(ledger, results, NOW+2*L.HOUR, state=Path('.')), 1)
+
+
 class Settlement(unittest.TestCase):
     def setUp(self):
         self.ledger = offer([event()])
@@ -477,3 +583,16 @@ class ModelOnly(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ScheduleWarning(unittest.TestCase):
+    def test_partial_day_needs_future_offer_in_same_league(self):
+        def row(hours, code='czech'):
+            return [42, (NOW-hours*L.HOUR).isoformat(), '', '', L.FIXTURE_LABELS[code]]
+        schedule = [row(4), row(0, 'ttcup')]
+        self.assertTrue(L.stale_schedule('czech', schedule, [event()], NOW))
+        for board in ([], [event(live=True)], [event(league='Other')],
+                      [event(start=NOW)], [event(start=NOW+dt.timedelta(days=1))]):
+            self.assertFalse(L.stale_schedule('czech', schedule, board, NOW))
+        for rows in ([], [row(3)], [row(4), row(-1)], [row(24)], [[]]):
+            self.assertFalse(L.stale_schedule('czech', rows, [event()], NOW))
