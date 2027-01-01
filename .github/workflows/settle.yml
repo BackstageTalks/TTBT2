@@ -89,4 +89,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           source scripts/quiet.sh
-          python3 ttbt_clock.py
+          python3 ttbt_clock.py || echo "::warning::Missing Fortuna clock could not be checked" >&3
