@@ -39,21 +39,89 @@ class Tests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         (self.root/"leagues").mkdir()
-        self.p=dict(pick(),league="Czech Liga Pro")
+        self.p=dict(pick(),league="Czech Liga Pro",ids=["1","2"],players=["Test One","Test Two"])
         self.env={"GITHUB_RUN_ID":"1","ASH_L":"fake",LIVE["czech"]:"synthetic"}
     def write(self,path,obj):
         f=self.root/path
         f.parent.mkdir(parents=True,exist_ok=True)
         f.write_text(json.dumps(obj))
-    def run_case(self,covered=("x",)):
+    def marker(self,covered=("x",),observed=AT):
+        return dict(schema=2,run=self.env["GITHUB_RUN_ID"],league={k:{field:self.p[field] for field in ("league","start","ids")} for k in covered},
+                    elite={},days=[DAY],started=observed.isoformat(),at=observed.isoformat())
+    def run_case(self,covered=("x",),observed=AT):
         self.write(Path("leagues/ledger.json"),{"x":self.p})
         op=Opener(Response(dict(events=[ra_event()]),headers()))
         with patch.object(r,"ash_fetch",return_value=([],998)) as ash:
-            r.collect(self.root,self,self.env,covered,lambda:AT,op)
+            r.collect(self.root,self,self.env,self.marker(covered,observed),lambda:observed,op)
         return ash.call_count,len(op.calls)
     def test_chain(self):
         self.assertEqual(self.run_case(),(1,1))
         self.assertEqual(self.run_case(),(0,0))
+    def test_unresolved_apish_receipt_survives_new_mov_and_recodex_wait(self):
+        key=LIVE["czech"]
+        self.env.pop(key)
+        self.assertEqual(self.run_case(),(1,0))
+        self.env[key]="synthetic"
+        self.env["GITHUB_RUN_ID"]="2"
+        later=AT+timedelta(minutes=10)
+        self.assertEqual(self.run_case(observed=later),(0,1))
+        claims=[r.load(f) for f in (self.root/r.ROOT/"claims").glob("*.json")]
+        rec=next(c for c in claims if c["source"]=="recodex")
+        self.assertEqual(rec["mov_proofs"]["x"]["observed"],AT.isoformat())
+        self.assertEqual(rec["mov_proofs"]["x"]["run"],"1")
+        self.assertEqual(rec["target_proofs"]["x"],r.target_proof("x",self.p))
+    def test_unstamped_older_mov_cannot_authorize_recodex(self):
+        day=lambda hm:datetime.fromisoformat("2027-01-01T"+hm+":00+00:00")
+        current=day("11:55")
+        self.p["start"]=day("09:30").isoformat()
+        self.write(Path("leagues/ledger.json"),{"x":self.p})
+        proof=r.target_proof("x",self.p)
+        old_mov=dict(id="x",league="czech",source="mov",status="unresolved",
+                     observed=day("11:00").isoformat(),target_sha256=proof)
+        claim=dict(schema="tt-orchestration-claim-v2",run="1",source="apish",alias="ASH_L",
+                   reserved=day("11:17").isoformat(),targets=["x"],target_proofs={"x":proof},
+                   mov_proofs={"x":old_mov})
+        receipt=dict(id="x",league="czech",source="apish",status="unresolved",
+                     observed=day("11:18").isoformat(),target_sha256=proof)
+        self.write(r.ROOT/"claims"/"unstamped.json",claim)
+        self.write(r.ROOT/"outcomes"/"unstamped.json",
+                   dict(status="complete",claim_sha256=r.digest(claim),receipts=[receipt]))
+        self.env["GITHUB_RUN_ID"]="2"
+        op=Opener(Response(dict(events=[]),headers()))
+        with patch.object(r,"ash_fetch") as ash:
+            r.collect(self.root,self,self.env,self.marker(observed=current),lambda:current,op)
+            ash.assert_not_called()
+        self.assertEqual(op.calls,[])
+        current_pick=dict(self.p,id="x",league="czech")
+        self.assertEqual(r.historic_receipts(self.root,[current_pick],current)[0]["status"],"pending")
+
+    def test_mov_stamp_requires_run_digest_days_start_and_identity(self):
+        p=dict(self.p,id="x",league="czech")
+        good=dict(schema=2,id="x",league="czech",source="mov",status="unresolved",
+                  observed=AT.isoformat(),started=AT.isoformat(),target_start=self.p["start"],
+                  target_sha256=r.target_proof("x",p),run="1",mov_snapshot_sha256="a"*64,complete_days=[DAY])
+        self.assertTrue(r.valid_mov_proof(good,"x",p,AT))
+        for field in ("run","mov_snapshot_sha256","complete_days","started","target_start","target_sha256","schema"):
+            bad=dict(good);bad.pop(field)
+            self.assertFalse(r.valid_mov_proof(bad,"x",p,AT),field)
+        for changes in (dict(run="invalid"),dict(mov_snapshot_sha256="x"*64),
+                        dict(complete_days=["2026-12-31"]),dict(target_start=(AT-timedelta(minutes=91)).isoformat()),
+                        dict(started=(AT+timedelta(seconds=1)).isoformat())):
+            self.assertFalse(r.valid_mov_proof(dict(good,**changes),"x",p,AT))
+    def test_missing_outcome_holds_without_repeat(self):
+        self.env.pop(LIVE["czech"])
+        self.assertEqual(self.run_case(),(1,0))
+        next((self.root/r.ROOT/"outcomes").glob("*.json")).unlink()
+        self.env["GITHUB_RUN_ID"]="2"
+        self.assertEqual(self.run_case(observed=AT+timedelta(minutes=10)),(0,0))
+    def test_moved_target_cannot_reuse_old_mov_marker(self):
+        self.write(Path("leagues/ledger.json"),{"x":self.p})
+        marker=self.marker()
+        self.p["start"]=(AT-timedelta(minutes=95)).isoformat()
+        self.write(Path("leagues/ledger.json"),{"x":self.p})
+        with patch.object(r,"ash_fetch") as ash:
+            r.collect(self.root,self,self.env,marker,lambda:AT)
+            ash.assert_not_called()
     def test_no_mov(self):
         self.assertEqual(self.run_case([]),(0,0))
     def test_young(self):
@@ -93,7 +161,7 @@ class Tests(unittest.TestCase):
 
     def mov(self,rows=()):
         import ttbt_moviodds as mov
-        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on"}):
+        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on","GITHUB_RUN_ID":self.env["GITHUB_RUN_ID"]}):
             self.assertEqual(mov.main(self.root,"test",lambda day,key:dict(state="complete",results=rows),lambda:AT),0)
         return r.load(self.root/"mov-covered.json")
 

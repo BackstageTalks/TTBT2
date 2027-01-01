@@ -147,14 +147,95 @@ import blinq_quota as quota
 from ttbt_source_plan import LIVE, CATEGORIES, CATEGORY_ROLE
 
 
-def unresolved(ledger, covered, at):
+def target_proof(uid,p):
+    codes={name:code for code,name in NAMES.items()}
+    league=codes.get(p["league"],p["league"])
+    ids=p.get("ids")
+    require(league in NAMES and isinstance(ids,list) and len(ids)==2
+            and all(isinstance(v,str) and v for v in ids) and ids[0]!=ids[1],
+            "invalid_target_identity")
+    return digest([uid,league,utc(p["start"]).isoformat(),ids])
+
+
+def unresolved(ledger, covered, observed):
     codes={name:code for code,name in NAMES.items()}
     picks=[dict(p,id=k,league=codes[p["league"]]) for k,p in ledger.items()
            if k in covered and p["league"] in codes and not p.get("excluded") and p.get("score") is None]
     receipts=[dict(id=p["id"],league=p["league"],source="mov",status="unresolved",
-                   observed=at.isoformat()) for p in picks]
+                   observed=observed.isoformat(),target_sha256=target_proof(p["id"],p)) for p in picks]
     return picks,receipts
 
+
+def valid_mov_proof(mov,uid,p,before):
+    """Only a stamped exact v2 completed day-coverage witness can open a chain."""
+    try:
+        from ttbt_moviodds import dates
+        if not (isinstance(mov,dict) and mov.get("schema")==2
+                and mov.get("id")==uid and mov.get("league")==p["league"]
+                and mov.get("source")=="mov" and mov.get("status")=="unresolved"
+                and mov.get("target_sha256")==target_proof(uid,p)
+                and mov.get("target_start")==utc(p["start"]).isoformat()
+                and isinstance(mov.get("run"),str) and re.fullmatch(r"[1-9][0-9]{0,20}",mov["run"])
+                and isinstance(mov.get("mov_snapshot_sha256"),str)
+                and re.fullmatch(r"[a-f0-9]{64}",mov["mov_snapshot_sha256"])):
+            return False
+        days=mov.get("complete_days")
+        if (not isinstance(days,list) or not 1<=len(days)<=2 or len(set(days))!=len(days)
+                or not all(isinstance(d,str) and dt.date.fromisoformat(d).isoformat()==d for d in days)):
+            return False
+        started,observed=utc(mov["started"]),utc(mov["observed"])
+        return (utc(p["start"])+dt.timedelta(minutes=15)<=started<=observed<=before
+                and observed-started<=dt.timedelta(minutes=30)
+                and dates(p,started)<=set(days))
+    except (Stop,ValueError,TypeError,KeyError,AttributeError):
+        return False
+
+
+def historic_receipts(root,picks,at):
+    """Exact immutable prior source attempts; unknown outcome is not permission to retry."""
+    targets={p["id"]:p for p in picks};result=[]
+    paths=root/ROOT/"claims"
+    for f in paths.glob("*.json"):
+        claim=load(f)
+        source=claim.get("source")
+        if source not in ("apish","recodex"):continue
+        current=set(claim.get("targets",[])) & targets.keys()
+        if not current:continue
+        observed=utc(claim["reserved"])
+        require(observed<=at,"future_claim")
+        saved_path=root/ROOT/"outcomes"/f.name
+        saved=load(saved_path) if saved_path.exists() else {}
+        exact=saved.get("status")=="complete" and saved.get("claim_sha256")==digest(claim)
+        for uid in current:
+            p=targets[uid];proof=target_proof(uid,p)
+            matches=[r for r in saved.get("receipts",[]) if r.get("id")==uid]
+            mov=claim.get("mov_proofs",{}).get(uid)
+            if (exact and claim.get("schema")=="tt-orchestration-claim-v2"
+                    and isinstance(claim.get("run"),str) and re.fullmatch(r"[1-9][0-9]{0,20}",claim["run"])
+                    and claim.get("target_proofs",{}).get(uid)==proof and len(matches)==1
+                    and matches[0].get("target_sha256")==proof and matches[0].get("source")==source
+                    and matches[0].get("league")==p["league"]
+                    and observed<=utc(matches[0]["observed"])<=at
+                    and valid_mov_proof(mov,uid,p,observed)
+                    and (source!="apish" or (mov["run"]==claim["run"]
+                         and observed-utc(mov["observed"])<=dt.timedelta(minutes=30)))):
+                result.extend((matches[0],mov))
+            else:
+                # An incomplete/unstamped witness must never be replaced with
+                # today's newer observation; that would falsify source order.
+                result.append(dict(id=uid,league=p["league"],source=source,status="pending",observed=observed.isoformat()))
+    # MOV finals are private candidates, not canonical settlements. Keep a
+    # matching historical final on hold, rather than buying another result.
+    for f in (root/ROOT/"outcomes").glob("*.json"):
+        saved=load(f)
+        if saved.get("source")!="mov" or saved.get("status")!="complete":continue
+        for r in saved.get("receipts",[]):
+            uid=r.get("id");p=targets.get(uid)
+            if (p and r.get("source")=="mov" and r.get("status")=="final"
+                    and r.get("league")==p["league"] and r.get("target_sha256")==target_proof(uid,p)
+                    and utc(r["observed"])<=at):
+                result.append(r)
+    return result
 
 def budget(root,alias,at):
     history=[]
@@ -196,31 +277,45 @@ def collect(root,writer,env,covered,clock=now,opener=None):
     opener=opener or build_opener(NoRedirect())
     path=root/"leagues/ledger.json"
     ledger=load(path) if path.exists() else {}
-    if isinstance(covered,dict):
-        ids=set(covered["league"])
-        current=elite_open(root,clock()) if covered["elite"] else {}
-        finals=[]
-        for uid,old in covered["elite"].items():
-            pick=current.get(uid)
-            if not pick or any(old[k]!=pick[k] for k in ("ids","start","players")):
-                continue
-            if old["score"] is not None:
-                finals.append(dict(id=uid,league="elite",source="mov",status="final",
-                                   observed=covered["at"],candidate_score=old["score"],fixture=old["moviodds"]))
-            else:
-                ledger[uid]=pick
-                ids.add(uid)
-        if finals:
-            writer.write(ROOT/"outcomes"/(digest([env["GITHUB_RUN_ID"],"mov-elite"])+".json"),
-                         dict(status="complete",canonical_ready=False,receipts=finals))
-    else:
-        ids=covered
-    picks,receipts=unresolved(ledger,ids,clock())
+    at=clock()
+    require(isinstance(covered,dict) and covered.get("schema")==2
+            and covered.get("run")==env["GITHUB_RUN_ID"] and isinstance(covered.get("league"),dict)
+            and isinstance(covered.get("elite"),dict) and isinstance(covered.get("days"),list),
+            "mov_coverage_unverified")
+    started,observed=utc(covered["started"]),utc(covered["at"])
+    require(started<=observed<=at and at-observed<=dt.timedelta(minutes=30)
+            and len(covered["days"])==len(set(covered["days"])) and 1<=len(covered["days"])<=2
+            and all(dt.date.fromisoformat(d).isoformat()==d for d in covered["days"]),"mov_time_unverified")
+    from ttbt_moviodds import dates
+    ids=set()
+    for uid,old in covered["league"].items():
+        p=ledger.get(uid)
+        if (p and target_proof(uid,p)==target_proof(uid,old)
+                and dates(p,started)<=set(covered["days"])):
+            ids.add(uid)
+    current=elite_open(root,at) if covered["elite"] else {}
+    finals=[]
+    for uid,old in covered["elite"].items():
+        pick=current.get(uid)
+        if not pick or any(old[k]!=pick[k] for k in ("ids","start","players")) or not dates(pick,started)<=set(covered["days"]):
+            continue
+        if old["score"] is not None:
+            finals.append(dict(id=uid,league="elite",source="mov",status="final",
+                observed=observed.isoformat(),target_sha256=target_proof(uid,pick),candidate_score=old["score"],fixture=old["moviodds"]))
+        else:
+            ledger[uid]=pick
+            ids.add(uid)
+    if finals:
+        writer.write(ROOT/"outcomes"/(digest([env["GITHUB_RUN_ID"],"mov-elite"])+".json"),
+            dict(source="mov",status="complete",canonical_ready=False,receipts=finals,mov_snapshot_sha256=digest(covered)))
+    picks,receipts=unresolved(ledger,ids,observed)
     if not picks:return
-    for f in (root/ROOT/"outcomes").glob("*.json"):
-        saved=load(f)
-        if saved.get("status")=="complete":
-            receipts.extend(r for r in saved["receipts"] if r["source"]=="recodex" or r["status"] in ("final","conflict"))
+    mov_proofs={r["id"]:dict(r,schema=2,mov_snapshot_sha256=digest(covered),run=covered["run"],
+                complete_days=covered["days"],started=started.isoformat(),
+                target_start=utc(next(p["start"] for p in picks if p["id"]==r["id"])).isoformat()) for r in receipts}
+    require(all(valid_mov_proof(mov_proofs[p["id"]],p["id"],p,at) for p in picks),"mov_stamp_invalid")
+    receipts=list(mov_proofs.values())
+    receipts.extend(historic_receipts(root,picks,at))
     blocked=set()
     for source in ("apish","recodex"):
         actions=_plan(picks,receipts,clock(),include_targets=True)["actions"]
@@ -231,7 +326,20 @@ def collect(root,writer,env,covered,clock=now,opener=None):
             at=clock()
             if alias in blocked or not key or budget(root,alias,at)<=0:continue
             name=digest([env["GITHUB_RUN_ID"],source,a["day"],a["category"]])+".json"
-            claim=dict(a,alias=alias,reserved=at.isoformat(),schema="tt-orchestration-claim-v1")
+            # Preserve the actual earlier MOV receipt which authorized this source chain.
+            # A newer MOV observation must not erase the earlier immutable attempt.
+            prior_mov={}
+            for uid in a["targets"]:
+                p=next(p for p in picks if p["id"]==uid)
+                candidates=[r for r in receipts if valid_mov_proof(r,uid,p,at)]
+                if source=="recodex":
+                    ash_at=min(utc(r["observed"]) for r in receipts if r.get("id")==uid and r.get("source")=="apish" and r.get("status")=="unresolved")
+                    candidates=[r for r in candidates if utc(r["observed"])<=ash_at]
+                require(bool(candidates),"missing_prior_mov_proof")
+                chosen=min(candidates,key=lambda r:utc(r["observed"]))
+                prior_mov[uid]=chosen
+            claim=dict(a,alias=alias,run=env["GITHUB_RUN_ID"],reserved=at.isoformat(),schema="tt-orchestration-claim-v2",
+                target_proofs={uid:mov_proofs[uid]["target_sha256"] for uid in a["targets"]},mov_proofs=prior_mov)
             writer.write(ROOT/"claims"/name,claim)
             try:
                 if source=="apish":
@@ -271,6 +379,7 @@ def collect(root,writer,env,covered,clock=now,opener=None):
                 continue
             evidence=evaluate(dict(picks=picks),claim,cards,bad,clock())
             for r in evidence:
+                r["target_sha256"]=claim["target_proofs"][r["id"]]
                 p=next(x for x in picks if x["id"]==r["id"])
                 if p["league"]=="elite" and r["status"]=="unresolved":
                     # Official player IDs and provider IDs belong to different namespaces.
