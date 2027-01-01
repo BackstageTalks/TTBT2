@@ -8,11 +8,12 @@ import time
 from pathlib import Path
 from urllib.request import Request, build_opener
 from ttbt_recodex_history import (ALIASES, ROOT, HOST, CATEGORY, LIMIT, MAX_BYTES, UTC,
-                                 NoRedirect, normalize, unobserved_dates, read, write)
+                                 NoRedirect, normalize, unobserved_dates, read, write,
+                                 allocation_guard, proof as verify_account, gateway_proof, quotas, gateway_headers)
 
 FIRST, LAST = dt.date(2023,1,1), dt.date(2023,2,6)
-ATTESTATION = "OWNER_ATTESTS_NINE_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE"
-APPROVAL = "OWNER_APPROVED_RECODEX_NINE_KEY_PILOT"
+ATTESTATION = "OWNER_ATTESTS_SIX_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE"
+APPROVAL = "OWNER_APPROVED_RECODEX_SIX_HISTORY_KEY_PILOT"
 
 
 class Blocked(ValueError):
@@ -47,7 +48,10 @@ def confirm(env):
 
 def reserve(state,env,clock=lambda:dt.datetime.now(UTC)):
     sha=confirm(env)
-    _,digests=credentials(env)
+    keys,digests=credentials(env)
+    accounts=allocation_guard(state,env,keys)
+    at=clock()
+    cap,left,reset=history_gateway(accounts,keys,at)
     root=state/ROOT
     marker=root/"keypilot"/"reservation.json"
     if marker.exists():
@@ -69,7 +73,8 @@ def reserve(state,env,clock=lambda:dt.datetime.now(UTC)):
         raise Blocked("none","run_identity_missing")
     data={"schema":1,"run":run,"approved_sha":sha,"reserved_at":clock().isoformat(),
           "issuer_attests_independent_basic_free_hard50_no_overage":True,
-          "status":"pending","entries":[dict(alias=a,credential_sha256=digests[a],
+          "status":"pending","allocation_sha256":env["ALLOCATION_SHA256"],
+          "gateway":{"limit":cap,"remaining_before":left,"reset":reset.isoformat()},"entries":[dict(alias=a,credential_sha256=digests[a],
                    day=d,calls_reserved=1) for a,d in zip(ALIASES,dates)]}
     marker.parent.mkdir(parents=True,exist_ok=True)
     # Exclusive even on the runner; remote CAS push and readback are required
@@ -90,12 +95,28 @@ def headers(h,now):
                 observed_at=now.isoformat(),expires_at=(now+dt.timedelta(seconds=seconds)).isoformat())
 
 
-def first_fetch(opener,key,day,clock):
+def history_gateway(accounts,keys,at):
+    caps,remaining,resets=set(),[],[]
+    for alias,key in keys.items():
+        p=accounts[alias]
+        verify_account(p,alias,key,at)
+        cap,left,reset=gateway_proof(p,at)
+        caps.add(cap);remaining.append(left);resets.append(reset)
+        if p["remaining"]<1: raise Blocked(alias,"no_verified_headroom")
+    if len(caps)!=1 or max(resets)-min(resets)>dt.timedelta(seconds=120) or min(remaining)<len(keys):
+        raise Blocked("none","shared_gateway_unverified")
+    return next(iter(caps)),min(remaining),min(resets)
+
+
+def first_fetch(opener,key,day,clock,account,cap,gleft,greset):
     y,m,d=day.split("-")
     url=f"https://{HOST}/api/table-tennis/category/1369/events/{int(d)}/{int(m)}/{y}"
     req=Request(url,headers={"x-rapidapi-key":key,"x-rapidapi-host":HOST,"Accept":"application/json"})
     with opener.open(req,timeout=60) as reply:
-        proof=headers(reply.headers,clock())
+        at=clock()
+        proof=headers(reply.headers,at)
+        quotas(reply.headers,at,dt.datetime.fromisoformat(account["expires_at"]),account["remaining"]-1)
+        proof["gateway_remaining"]=gateway_headers(reply.headers,at,cap,greset,gleft-1)
         if reply.status==204:
             return [],proof,204
         if reply.status!=200:
@@ -112,11 +133,15 @@ def first_fetch(opener,key,day,clock):
 def collect(state,env,opener=None,clock=lambda:dt.datetime.now(UTC),pause=time.sleep):
     sha=confirm(env)
     keys,digests=credentials(env)
+    accounts=allocation_guard(state,env,keys)
+    cap,gleft,greset=history_gateway(accounts,keys,clock())
     root=state/ROOT/"keypilot"
     marker=root/"reservation.json"
     rec=read(marker)
     if (rec.get("schema")!=1 or rec.get("run")!=env.get("GITHUB_RUN_ID") or rec.get("approved_sha")!=sha
-        or rec.get("status")!="pending" or rec.get("issuer_attests_independent_basic_free_hard50_no_overage") is not True):
+        or rec.get("status")!="pending" or rec.get("issuer_attests_independent_basic_free_hard50_no_overage") is not True
+        or rec.get("allocation_sha256")!=env.get("ALLOCATION_SHA256")
+        or rec.get("gateway")!={"limit":cap,"remaining_before":gleft,"reset":greset.isoformat()}):
         raise Blocked("none","reservation_mismatch")
     entries=rec["entries"]
     dates=[e["day"] for e in entries]
@@ -136,7 +161,10 @@ def collect(state,env,opener=None,clock=lambda:dt.datetime.now(UTC),pause=time.s
         report["aliases"].append(row)
         report["calls"]+=1
         try:
-            events,proof,http=first_fetch(opener,keys[alias],day,clock)
+            verify_account(accounts[alias],alias,keys[alias],clock())
+            events,proof,http=first_fetch(opener,keys[alias],day,clock,accounts[alias],cap,gleft,greset)
+            if not 0<=proof["gateway_remaining"]<gleft: raise ValueError("gateway headroom unverified")
+            gleft=proof["gateway_remaining"]
             row.update(http_status=http,quota=proof,status="observed")
             rows,counts=normalize(events,day)
             counts["previous_day_id_held"]=sum(r[0] in known for r in rows)
