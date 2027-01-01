@@ -81,7 +81,7 @@ def capacity(proofs, claims, now, provider, purpose, alias, league=None):
             return 0
     return max(0, min(PRINCIPAL_LIMIT-used, p.remaining-after))
 
-def plan(picks, receipts, now):
+def _plan(picks, receipts, now, include_targets=False):
     """Return candidate requests for the next orchestration cycle, never execute.
     Input must be a complete authenticated snapshot of issued unresolved picks AND receipts.
     Receipts are per event, including unresolved/failed outcomes; a category receipt can
@@ -148,9 +148,12 @@ def plan(picks, receipts, now):
             for day in days:
                 add('mov', day, None, None, k)
     return {'waiting': len(waiting), 'held': held, 'actions': [
-        dict(source=s, day=d, category=c, alias=a, events=len(ids))
+        dict(source=s, day=d, category=c, alias=a, events=len(ids), **({'targets': sorted(ids)} if include_targets else {}))
         for (s,d,c,a), ids in sorted(requests.items(), key=lambda item: str(item[0]))
     ]}
+
+def plan(picks, receipts, now):
+    return _plan(picks, receipts, now)
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
