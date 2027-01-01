@@ -55,9 +55,12 @@ class Bulk(unittest.TestCase):
             with self.assertRaises(h.Stop):q.account_proof(evidence(**kw),ALIAS,KEY,NOW)
     def test_proof_bytes_digest(self):
         raw=json.dumps(evidence()).encode()
-        with patch.object(Path,"read_bytes",return_value=raw):
+        with patch.object(Path,"read_bytes",return_value=raw),patch.object(Path,"is_file",return_value=True),patch.object(Path,"is_symlink",return_value=False):
             self.assertEqual(b.proof(STATE,hashlib.sha256(raw).hexdigest(),ALIAS,KEY,NOW)["remaining"],47)
             with self.assertRaises(h.Stop): b.proof(STATE,"a"*64,ALIAS,KEY,NOW)
+        duplicate=b'{"alias":"a","alias":"b"}'
+        with patch.object(Path,"read_bytes",return_value=duplicate),patch.object(Path,"is_file",return_value=True),patch.object(Path,"is_symlink",return_value=False):
+            with self.assertRaises(h.Stop):b.proof(STATE,hashlib.sha256(duplicate).hexdigest(),ALIAS,KEY,NOW)
     def test_provider_daily_gateway_and_reset_headers(self):
         p=q.account_proof(evidence(),ALIAS,KEY,NOW)
         self.assertEqual(q.provider_headers(headers(),NOW,p,47,998)["remaining"],46)
@@ -224,7 +227,8 @@ class Bulk(unittest.TestCase):
         if detail.exists():
             # When #27 rebases, it must explicitly join the shared guard before live activation.
             source=detail.read_text()+Path("sportsapi365_details_pilot.py").read_text()
-            self.assertTrue("sportsapi365_shared_quota.py state" in source or "legacy_allowed(" in source,
+            self.assertTrue("sportsapi365_shared_quota.py state" in source or "legacy_allowed(" in source or
+                            all(x in source for x in ("q.Ledger", "reserve_detail(", "observe_detail(", "ttbt-sportsapi365-history")),
                             "detail must honour shared reservation before provider calls")
 
 if __name__=="__main__":
