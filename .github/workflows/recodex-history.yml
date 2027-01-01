@@ -1,0 +1,78 @@
+name: REcodeX isolated historical table tennis
+on:
+  workflow_dispatch:
+    inputs:
+      key_alias:
+        type: choice
+        required: true
+        options: [RAPIDAPI_KEY, RAPIDAPI_KEY_B, RAPIDAPI_KEY_BT, RAPIDAPI_KEY_D, RAPIDAPI_KEY_HBTBT, RAPIDAPI_KEY_K, RAPIDAPI_KEY_L, RAPIDAPI_KEY_M, RAPIDAPI_KEY_TTTBT]
+        description: Explicitly entitled, independently verified application binding only
+      max_calls:
+        type: string
+        required: true
+        default: "1"
+        description: Max free calls, no more than 50
+permissions:
+  contents: read
+# Same research writer lane as AllSports, not a second concurrent historical collector.
+concurrency:
+  group: ttbt-allsports-history
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_HISTORY_ENABLED == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      KEY_ALIAS: ${{ inputs.key_alias }}
+      MAX_CALLS: ${{ inputs.max_calls }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Validate selected alias and cap
+        run: |
+          source scripts/quiet.sh
+          case "$KEY_ALIAS" in
+            RAPIDAPI_KEY|RAPIDAPI_KEY_B|RAPIDAPI_KEY_BT|RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
+            *) exit 2 ;;
+          esac
+          [[ "$MAX_CALLS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Reserve by one approved application
+        id: reserve
+        env:
+          RECODEX_KEY: ${{ secrets[inputs.key_alias] }}
+        run: |
+          source scripts/quiet.sh
+          python ttbt_recodex_history.py reserve --alias "$KEY_ALIAS" --max-calls "$MAX_CALLS"
+      - name: Persist reservation before every batch
+        id: saved
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-recodex.sh "Reserve isolated REcodeX dates"
+      - name: Collect only reserved dates
+        if: steps.saved.outcome == 'success'
+        env:
+          RECODEX_KEY: ${{ secrets[inputs.key_alias] }}
+        run: |
+          source scripts/quiet.sh
+          python ttbt_recodex_history.py collect --alias "$KEY_ALIAS" --max-calls "$MAX_CALLS"
+      - name: Save independent source facts and quota evidence
+        if: always() && steps.saved.outcome == 'success'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-recodex.sh "Archive isolated REcodeX observations"
