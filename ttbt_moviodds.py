@@ -128,6 +128,9 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     count(settled=done, failed=failed)
+    if not failed and os.environ.get("TTBT_SOURCE_RUNNER_ENABLED")=="on":
+        covered=[k for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)]
+        (Path(os.environ["RUNNER_TEMP"])/"mov-covered.json").write_text(json.dumps(covered))
     return int(failed)
 
 

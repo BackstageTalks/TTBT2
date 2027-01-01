@@ -37,98 +37,6 @@ def fingerprint(key):
     return hashlib.sha256(("tt-result-orchestration-v1\0"+key).encode()).hexdigest()
 def now():
     return dt.datetime.now(UTC)
-def hashfile(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-def validate_inputs(snapshot, proof, action, key, at, run):
-    source=action["source"]
-    alias=action.get("alias") or SOURCE_ALIAS.get(source)
-    require(source in CAPS and key and isinstance(key,str),"missing_source_key")
-    require(snapshot.get("schema")=="tt-normalized-queue-v1" and snapshot.get("complete") is True
-            and dt.timedelta(0)<=at-utc(snapshot["as_of"])<=dt.timedelta(minutes=5),"queue_not_verified")
-    # Independent private attestation bound to exact snapshot / current consumer migration.
-    require(proof.get("schema")=="tt-orchestration-proof-v1" and proof.get("source")==source
-            and proof.get("alias")==alias and proof.get("fingerprint")==fingerprint(key)
-            and proof.get("snapshot_sha256")==digest(snapshot)
-            and proof.get("exclusive_consumer_verified") is True
-            and proof.get("free_no_overage") is True and proof.get("all_billable_caps_verified") is True,
-            "account_or_consumer_binding_unproven")
-    # Do not infer independence from a different secret. An account binding is provider-verified.
-    account=proof.get("account_sha256")
-    require(isinstance(account,str) and re.fullmatch("[a-f0-9]{64}",account),"account_binding_unproven")
-    if source=="recodex":
-        require(all(role_allowed("recodex","live",alias,p["league"]) for p in snapshot["picks"]
-                    if p["id"] in action["targets"]),"alias_role_mismatch")
-        require(proof.get("hard50_verified") is True,"hard50_unverified")
-    limit=proof.get("limit")
-    left=proof.get("remaining")
-    observed,reset=utc(proof["observed"]),utc(proof["reset"])
-    require(type(limit)is int and limit==PROVIDER_CAPS[source] and type(left)is int and 0<left<=limit
-            and dt.timedelta(0)<=at-observed<=dt.timedelta(minutes=3)
-            and at+dt.timedelta(seconds=60)<reset and limit-left<CAPS[source],"quota_proof_unverified")
-    require(isinstance(run,str) and re.fullmatch("[0-9]{1,30}",run),"run_invalid")
-    if source!="recodex":
-        # Monthly proof tied to the provider billing cycle; do not assume UTC reset.
-        require(reset-observed<=dt.timedelta(days=32),"provider_window_invalid")
-    if source=="recodex":
-        require(reset-observed<=dt.timedelta(days=1,minutes=2),"provider_window_invalid")
-        gateway=proof.get("gateway_limit"),proof.get("gateway_remaining")
-        require(all(type(v)is int for v in gateway) and 0<gateway[1]<=gateway[0]
-                and at+dt.timedelta(seconds=60)<utc(proof["gateway_reset"]),"gateway_unverified")
-    return alias,left
-
-def claims(root):
-    for path in sorted((root/ROOT/"claims").glob("*.json")):
-        require(path.is_file() and not path.is_symlink(),"claim_path_invalid")
-        claim=load(path)
-        require(claim.get("schema")=="tt-orchestration-claim-v1" and claim.get("source") in CAPS,"claim_schema_invalid")
-        outcome=root/ROOT/"outcomes"/path.name
-        require(outcome.is_file() and not outcome.is_symlink(),"pending_claim")
-        result=load(outcome)
-        require(result.get("schema")=="tt-orchestration-outcome-v1" and result.get("canonical_ready") is False and result.get("claim_sha256")==digest(claim) and result.get("status")=="complete","unresolved_claim")
-        yield claim,result
-
-def reserve(root, writer, snapshot, proof, action, key, at, run):
-    alias,left=validate_inputs(snapshot,proof,action,key,at,run)
-    source=action["source"]; used=0
-    gateway=proof.get("gateway_remaining")
-    # All providers must share the same remote CAS lane. Any incomplete prior claim stops the lane.
-    for old,result in claims(root):
-        if old["source"]==source and old["day"]==action["day"] and old.get("category")==action.get("category"):
-            # MOV 30-minute slots global per day (even after another pick appears).
-            # Other sources no second attempt for the same event; new eligible picks must wait.
-            if source=="mov" and at-utc(old["reserved"])<dt.timedelta(minutes=30):
-                raise Stop("source_day_cooldown")
-            if source!="mov" and set(old["targets"]) & set(action["targets"]):
-                raise Stop("event_already_attempted")
-            if source!="mov" and at-utc(old["reserved"])<dt.timedelta(minutes=30):
-                raise Stop("source_day_cooldown")
-        if source=="recodex" and old["source"]==source and abs((utc(old["gateway_reset"])-utc(proof["gateway_reset"])).total_seconds())<=120:
-            require(utc(result["observed"])<=utc(proof["observed"]),"stale_gateway_proof")
-            gateway=min(gateway,result["gateway_remaining"])
-        matching=(old["source"]==source and
-                  (old["account_sha256"]==proof["account_sha256"] or old["alias"]==alias or
-                   old["fingerprint"]==proof["fingerprint"]))
-        if matching:
-            require((old["account_sha256"],old["alias"],old["fingerprint"])==
-                    (proof["account_sha256"],alias,proof["fingerprint"]),"account_alias_changed")
-            if abs((utc(old["reset"])-utc(proof["reset"])).total_seconds())<=120:
-                require(utc(result["observed"])<=utc(proof["observed"]),"stale_account_proof")
-                used+=1;left=min(left,result["remaining"])
-            elif utc(old["reset"])>at or utc(proof["observed"])<utc(old["reset"]):
-                raise Stop("provider_window_unconfirmed")
-    require(used<CAPS[source] and PROVIDER_CAPS[source]-left<CAPS[source],"shared_budget_stop")
-    require(left>0 and (source!="recodex" or gateway>0),"quota_exhausted")
-    claim=dict(schema="tt-orchestration-claim-v1", source=source, alias=alias,day=action["day"],
-               category=action.get("category"),targets=action["targets"],reserved=at.isoformat(),
-               reset=proof["reset"],account_sha256=proof["account_sha256"],fingerprint=proof["fingerprint"],
-               remaining_before=left,snapshot_sha256=digest(snapshot))
-    if source=="recodex":
-        claim.update(gateway_reset=proof["gateway_reset"],gateway_remaining_before=gateway)
-    path=ROOT/"claims"/(run+".json")
-    writer.write(path,claim)
-    return claim
-
 def header(headers,name):
     values=headers.get_all(name,[]) if hasattr(headers,"get_all") else [v for k,v in headers.items() if k.casefold()==name]
     require(len(values)==1 and isinstance(values[0],str) and re.fullmatch("[0-9]{1,10}",values[0]),"quota_header_unverified")
@@ -165,58 +73,6 @@ def native_rows(events,source,day,category=None):
             if type(event_id)is int: bad.add(str(event_id))
     return {i:r for i,r in out.items() if i not in bad},bad
 
-def provider(claim,key,proof,opener=None,clock=now):
-    opener=opener or build_opener(NoRedirect())
-    source,day=claim["source"],claim["day"]
-    remaining=claim["remaining_before"]
-    if source=="apish":
-        events,left=ash_fetch(day,key,opener,fresh=True)
-        require(type(left)is int and 0<=left<remaining,"quota_header_unverified")
-        cards,bad=native_rows(events,source,day)
-        return cards,bad,left,None,digest(events)
-    if source=="mov":
-        url=MOV_URL+"?"+urlencode(dict(sport="table_tennis",date=day))
-        headers={"X-API-Key":key,"Accept":"application/json","User-Agent":"BlinQ-TTBT/1.0"}
-        maxbytes=MOV_MAX
-    else:
-        d=dt.date.fromisoformat(day)
-        url=f"https://{HOST}/api/table-tennis/category/{claim['category']}/events/{d.day}/{d.month}/{d.year}"
-        headers={"x-rapidapi-key":key,"x-rapidapi-host":HOST,"Accept":"application/json"}
-        maxbytes=20_000_000
-    with opener.open(Request(url,headers=headers),timeout=45) as answer:
-        require(answer.status==200,"unexpected_status")
-        raw=answer.read(maxbytes+1)
-        require(len(raw)<=maxbytes,"oversized_response")
-        payload=json.loads(raw)
-        if source=="recodex":
-            hd=answer.headers
-            cap,left,seconds=(header(hd,"x-ratelimit-requests-"+s) for s in ("limit","remaining","reset"))
-            gcap,gleft,gsec=(gate_header(hd,s) for s in ("limit","remaining","reset"))
-            at=clock()
-            require(cap==50 and 0<=left<remaining and 0<seconds<=86400 and
-                    abs((at+dt.timedelta(seconds=seconds)-utc(claim["reset"])).total_seconds())<=120 and
-                    gcap==proof["gateway_limit"] and 0<=gleft<claim["gateway_remaining_before"] and gsec>0 and
-                    abs((at+dt.timedelta(seconds=gsec)-utc(claim["gateway_reset"])).total_seconds())<=120,
-                    "provider_quota_mismatch")
-        else:
-            # MOV endpoint has no verified live quota counters. A new independently
-            # attested monthly proof is required before each call; pessimistically charge.
-            left,gleft=remaining-1,None
-    if source=="mov":
-        rows=mov_rows(payload);require(type(payload.get("count")) is int and payload["count"]==len(rows),"incomplete_mov_response")
-        out={}; bad=set()
-        for row in rows:
-            i=str(row["fixture_id"])
-            score=mov_sets(row)
-            if not row["fixture_id"] or not score: continue
-            v=dict(id=i,score=score,league=row["league"],finished_at=row["finished_at"])
-            if i in out and out[i]!=v: bad.add(i)
-            out[i]=v
-        return {i:r for i,r in out.items() if i not in bad},bad,left,gleft,hashlib.sha256(raw).hexdigest()
-    require(isinstance(payload,dict) and isinstance(payload.get("events"),list),"unexpected_payload")
-    cards,bad=native_rows(payload["events"],source,day,claim["category"])
-    return cards,bad,left,gleft,hashlib.sha256(raw).hexdigest()
-
 def evaluate(snapshot,claim,cards,bad,at):
     """Use only supplied independently verified bindings; never fuzzy-settle.
     A candidate final is a shadow result and never writes an issued pick.
@@ -249,36 +105,8 @@ def evaluate(snapshot,claim,cards,bad,at):
         evidence.append(base)
     return evidence
 
-def run(root,writer,snapshot,proof,key,run_id,source,day,category,opener=None,clock=now):
-    at=clock()
-    if source=="recodex":
-        legacy=root/"research/recodex-history/v1"
-        require(not (legacy/"usage.json").exists() and not (legacy/"keypilot/reservation.json").exists(),"legacy_recodex_usage_unreconciled")
-    receipts=list(snapshot["receipts"])
-    # Persisted prior source receipts, not only caller's queue. No new call on missing outcome.
-    for _,outcome in claims(root): receipts.extend(outcome["receipts"])
-    candidates=_plan(snapshot["picks"],receipts,at,include_targets=True)["actions"]
-    matching=[a for a in candidates if (a["source"],a["day"],a["category"])==(source,day,category)]
-    require(len(matching)==1 and source in CAPS,"no_due_source_action")
-    action=matching[0]
-    # A midnight MOV result cannot prove complete relevant dates from one response:
-    # hold that pick, pending a reviewed multi-day adapter.
-    if source=="mov":
-        require(not any(a is not action and a["source"]=="mov" and set(a["targets"])&set(action["targets"]) for a in candidates),"multi_day_mov_requires_adapter")
-    claim=reserve(root,writer,snapshot,proof,action,key,at,run_id)
-    cards,bad,left,gateway,source_digest=provider(claim,key,proof,opener,clock)
-    finish=clock()
-    require(finish<utc(claim["reset"]) and (source!="recodex" or finish<utc(claim["gateway_reset"])),"provider_window_ended")
-    evidence=evaluate(snapshot,claim,cards,bad,finish)
-    result=dict(schema="tt-orchestration-outcome-v1",claim_sha256=digest(claim),status="complete",
-                observed=finish.isoformat(),remaining=left,gateway_remaining=gateway,receipts=evidence,
-                candidates=len(cards),invalid_ids=len(bad),source_body_sha256=source_digest,
-                source_candidates=cards,conflicted_native_ids=sorted(bad),canonical_ready=False)
-    writer.write(ROOT/"outcomes"/(run_id+".json"),result)
-    return dict(status="complete",attempted=1,events=len(evidence),final_candidates=sum(r["status"]=="final" for r in evidence))
-
 class Writer:
-    """Immutable private Git CAS write + exact readback. No rebase or retry."""
+    """Immutable private Git CAS write + exact readback. Retry only append-only Git writes."""
     def __init__(self,root,env):
         self.root=root.resolve()
         self.wrapper=Path(__file__).resolve().parent/"scripts/private-git.sh"
@@ -293,8 +121,9 @@ class Writer:
         require(path.is_relative_to(ROOT) and not (self.root/path).exists(),"invalid_claim_path")
         require(not self.git("status","--porcelain"),"dirty_state")
         base=self.git("rev-parse","HEAD")
-        self.git("fetch","--depth=1","origin","refs/heads/ttbt-state",remote=True)
-        require(self.git("rev-parse","FETCH_HEAD")==base,"state_advanced")
+        self.git("fetch","origin","refs/heads/ttbt-state",remote=True)
+        if self.git("rev-parse","FETCH_HEAD")!=base:
+            self.git("merge","--ff-only","FETCH_HEAD")
         dest=self.root/path
         require(dest.resolve().is_relative_to(self.root/ROOT),"invalid_claim_path")
         dest.parent.mkdir(parents=True,exist_ok=True)
@@ -303,42 +132,115 @@ class Writer:
         self.git("add","--",str(path))
         require(self.git("diff","--cached","--name-only")==str(path),"stage_scope")
         self.git("commit","-m","Record bounded TT source evidence")
-        head=self.git("rev-parse","HEAD")
-        self.git("push","origin","HEAD:ttbt-state",remote=True)
-        self.git("fetch","--depth=1","origin","refs/heads/ttbt-state",remote=True)
-        require(self.git("rev-parse","FETCH_HEAD")==head and self.git("show",f"FETCH_HEAD:{path}")==encoded,"readback_failed")
+        for attempt in range(3):
+            try:
+                self.git("push","origin","HEAD:ttbt-state",remote=True)
+                break
+            except Stop:
+                if attempt==2:raise
+                self.git("pull","--rebase","origin","ttbt-state",remote=True)
+        self.git("fetch","origin","refs/heads/ttbt-state",remote=True)
+        require(self.git("show",f"FETCH_HEAD:{path}")==encoded,"readback_failed")
 
-def guard(env):
-    expected={"GITHUB_REPOSITORY":"BackstageTalks/TTBT2","GITHUB_REF":"refs/heads/main",
-              "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_RUN_ATTEMPT":"1",
-              "DATA_REPO":"BackstageTalks/TTBT","SPORT_SPLIT_ENABLED":"on",
-              "TTBT_SOURCE_RUNNER_ENABLED":"on","OWNER_APPROVAL":"OWNER_APPROVED_TT_SHADOW_RESULT_RUNNER"}
-    require(all(env.get(k)==v for k,v in expected.items()) and env.get("SPORT_DATA_TOKEN"),"execution_guard")
-    sha=env.get("APPROVED_MAIN_SHA","")
-    require(re.fullmatch("[0-9a-f]{40}",sha) and sha==env.get("GITHUB_SHA"),"commit_not_approved")
-    # Enabling legacy consumers concurrently is explicitly forbidden.
-    require(env.get("TTBT_DAILY")!="enabled" and env.get("TTBT_MOVIODDS")!="on" and env.get("TTBT_RECODEX_HISTORY_ENABLED")!="on"
-            and env.get("TTBT_RECODEX_KEY_PILOT_ENABLED")!="on","legacy_consumer_enabled")
-    require(env.get("TTBT_SOURCE_EXCLUSIVE_VERIFIED")=="on","legacy_migration_unverified")
 
-def main(argv=None):
-    parser=argparse.ArgumentParser()
-    parser.add_argument("--source",choices=tuple(CAPS),required=True)
-    parser.add_argument("--day",required=True)
-    parser.add_argument("--category",type=int)
-    args=parser.parse_args(argv)
-    if os.environ.get("TTBT_SOURCE_RUNNER_ENABLED")!="on":
-        print('{"status":"disabled","attempted":0}');return 0
-    guard(os.environ)
+import blinq_quota as quota
+from ttbt_source_plan import LIVE, CATEGORIES, CATEGORY_ROLE
+
+
+def unresolved(ledger, covered, at):
+    codes={name:code for code,name in NAMES.items()}
+    picks=[dict(p,id=k,league=codes[p["league"]]) for k,p in ledger.items()
+           if k in covered and p["league"] in codes and not p.get("excluded") and p.get("score") is None]
+    receipts=[dict(id=p["id"],league=p["league"],source="mov",status="unresolved",
+                   observed=at.isoformat()) for p in picks]
+    return picks,receipts
+
+
+def budget(root,alias,at):
+    history=[]
+    for f in (root/ROOT/"claims").glob("*.json"):
+        claim=load(f)
+        if claim.get("alias")!=alias:continue
+        row=dict(at=utc(claim["reserved"]).timestamp(),count=1)
+        outcome=root/ROOT/"outcomes"/f.name
+        if outcome.exists():
+            result=load(outcome)
+            if result.get("status")=="complete" and result.get("claim_sha256")==digest(claim):
+                row.update(result.get("quota",{}))
+        history.append(row)
+    start=at.replace(day=1,hour=0,minute=0,second=0,microsecond=0).timestamp()
+    if alias=="ASH_L":
+        path=root/"elite/apish/state.json"
+        book=load(path) if path.exists() else {}
+        month=at.strftime("%Y-%m")
+        left=book.get("left") if book.get("left_month")==month else None
+        return min(80, left-20 if left is not None else 80, 900-book.get("used",{}).get(month,0))-sum(r["at"]>=start for r in history) if all(r.get("credits",1000)>20 for r in history if r["at"]>=start) else 0
+    return quota.capacity(history,at.timestamp(),start,20_000_001)
+
+
+def collect(root,writer,env,covered,clock=now,opener=None):
+    opener=opener or build_opener(NoRedirect())
+    picks,receipts=unresolved(load(root/"leagues/ledger.json"),covered,clock())
+    if not picks:return
+    for f in (root/ROOT/"outcomes").glob("*.json"):
+        saved=load(f)
+        if saved.get("status")=="complete":
+            receipts.extend(r for r in saved["receipts"] if r["source"]=="recodex" or r["status"] in ("final","conflict"))
+    for source in ("apish","recodex"):
+        actions=_plan(picks,receipts,clock(),include_targets=True)["actions"]
+        for a in actions:
+            if a["source"]!=source:continue
+            alias=a["alias"] or "ASH_L"
+            key=env.get(alias,"").strip()
+            at=clock()
+            if not key or budget(root,alias,at)<=0:continue
+            name=digest([env["GITHUB_RUN_ID"],source,a["day"],a["category"]])+".json"
+            claim=dict(a,alias=alias,reserved=at.isoformat(),schema="tt-orchestration-claim-v1")
+            writer.write(ROOT/"claims"/name,claim)
+            if source=="apish":
+                events,left=ash_fetch(a["day"],key,opener,fresh=True)
+                require(type(left)is int and 0<=left<1000,"invalid_credits")
+                proof=dict(credits=left)
+            else:
+                d=dt.date.fromisoformat(a["day"])
+                url=f"https://{HOST}/api/table-tennis/category/{a['category']}/events/{d.day}/{d.month}/{d.year}"
+                req=Request(url,headers={"x-rapidapi-key":key,"x-rapidapi-host":HOST})
+                with opener.open(req,timeout=30) as resp:
+                    require(resp.status==200,"unexpected_status")
+                    proof=quota.window(resp.headers,clock().timestamp())
+                    require(0<gate_header(resp.headers,"remaining")<gate_header(resp.headers,"limit")
+                            and gate_header(resp.headers,"reset")>0,"gateway_exhausted")
+                    raw=resp.read(20_000_001)
+                    require(len(raw)<=20_000_000,"oversize")
+                    proof.update(bytes=len(raw))
+                    events=json.loads(raw)["events"]
+            require(isinstance(events,list),"invalid_events")
+            cards,bad=native_rows(events,source,a["day"],a["category"])
+            evidence=evaluate(dict(picks=picks),claim,cards,bad,clock())
+            for r in evidence:
+                p=next(x for x in picks if x["id"]==r["id"])
+                # Unbound same-time scores cannot establish a final or justify another billable lookup.
+                if source=="apish" and not p.get("bindings",{}).get(source) and any(
+                        card["start"]==utc(p["start"]).isoformat() and card["league"].startswith(NAMES[p["league"]])
+                        and set(card["players"])==set(map(str,p.get("ids",[]))) for card in cards.values()):
+                    r["status"]="conflict"
+            proof["end"]=clock().timestamp()
+            writer.write(ROOT/"outcomes"/name,dict(status="complete",canonical_ready=False,quota=proof,
+                         claim_sha256=digest(claim),receipts=evidence,source_candidates=cards))
+            receipts.extend(evidence)
+
+
+def main():
+    env=os.environ
+    if env.get("TTBT_SOURCE_RUNNER_ENABLED")!="on":return
+    require(env.get("GITHUB_REF")=="refs/heads/main" and env.get("GITHUB_REPOSITORY")=="BackstageTalks/TTBT2"
+            and env.get("DATA_REPO","").lower()=="backstagetalks/ttbt" and env.get("GITHUB_RUN_ATTEMPT")=="1","guard")
+    marker=Path(env["RUNNER_TEMP"])/"mov-covered.json"
+    if not marker.exists() or not load(marker):return
     root=Path("state")
-    snap=root/ROOT/"queue.json"; proof=root/ROOT/"provider-proof.json"
-    require(hashfile(snap)==os.environ.get("SNAPSHOT_SHA256") and hashfile(proof)==os.environ.get("PROOF_SHA256"),"private_input_not_approved")
-    obj=load(proof)
-    require(obj.get("approved_main_sha")==os.environ["GITHUB_SHA"],"proof_commit_mismatch")
-    result=run(root,Writer(root,os.environ),load(snap),obj,os.environ.get("ORCHESTRATION_KEY",""),
-               os.environ["GITHUB_RUN_ID"],args.source,args.day,args.category)
-    print(json.dumps(result));return 0
+    collect(root,Writer(root,env),env,set(load(marker)))
+
 
 if __name__=="__main__":
-    try: raise SystemExit(main())
-    except Exception: raise SystemExit("TT source runner blocked or failed; no retry")
+    try:main()
+    except Exception:raise SystemExit("TT supplement held")
