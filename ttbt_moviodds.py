@@ -162,11 +162,15 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     count(settled=done, failed=failed)
     if not failed and enabled:
-        covered=[k for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)]
+        covered={k:{field:p[field] for field in ("league","start","ids")}
+                 for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)}
         settle(elite, found, now, days)  # temporary copies only
         snapshot={k:p for k,p in elite.items() if dates(p,now)<=set(days)}
         marker=Path(os.environ["RUNNER_TEMP"])/"mov-covered.json"
-        marker.write_text(json.dumps(dict(league=covered,elite=snapshot,at=now.isoformat())),encoding="utf8")
+        completed=clock()
+        marker.write_text(json.dumps(dict(schema=2,run=os.environ["GITHUB_RUN_ID"],
+            league=covered,elite=snapshot,days=sorted(days),started=now.isoformat(),
+            at=completed.isoformat())),encoding="utf8")
     return int(failed)
 
 
