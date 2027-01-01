@@ -174,6 +174,19 @@ def pack(path, rows):
     path.write_bytes(gzip.compress(json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode(), mtime=0))
 
 
+def refresh_dates(state, now):
+    """Actual calendar-day plan used by issuance and shared reservation."""
+    folder = state/'elite/apish/days'
+    seen_path = state/'leagues/reads.json'
+    seen = load(seen_path) if seen_path.exists() else {}
+    today = now.date()
+    past = [ARCHIVE_END+dt.timedelta(days=i) for i in range(1, (today-ARCHIVE_END).days)]
+    todo = [d for d in past if not (folder/f'{d}.json.gz').exists() and seen.get(str(d)) != str(today)]
+    if now.hour < 4:
+        todo = [d for d in todo if d < today-dt.timedelta(days=1)]
+    return [*todo[-CATCH_UP:], *([today-dt.timedelta(days=1)] if now.hour < 4 else []), today]
+
+
 def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
     """Read missing past days once and today's list again. Returns a problem or None. Every credit is written before the call."""
     opener = opener or build_opener(NoRedirect())
@@ -183,17 +196,18 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
     left = book.get('left') if book.get('left_month') == month else None     # the balance is renewed every month
     seen_path = state/'leagues/reads.json'
     seen = load(seen_path) if seen_path.exists() else {}      # open past day: the day of its last read
-    past = [ARCHIVE_END+dt.timedelta(days=i) for i in range(1, (today-ARCHIVE_END).days)]
-    todo = [d for d in past if not (folder/f'{d}.json.gz').exists() and seen.get(str(d)) != str(today)]
-    if now.hour < 4:    # yesterday's last matches may still be missing from its list
-        todo = [d for d in todo if d < today-dt.timedelta(days=1)]
-    for day in [*todo[-CATCH_UP:], *([today-dt.timedelta(days=1)] if now.hour < 4 else []), today]:
+    for day in refresh_dates(state, now):
         if book['used'].get(month, 0) >= MONTH or left is not None and left <= RESERVE:
             return 'API.SH month limit'
         book['used'][month] = book['used'].get(month, 0)+1
         usage.write_text(json.dumps(book))
         try:
+            from ttbt_source_consumers import permit, enabled as shared_enabled
+            permit(state,'apish',key,str(day))
+            previous_left=left
             events, left = day_list(str(day), key, opener, fresh=day >= today-dt.timedelta(days=1))
+            if shared_enabled() and (type(left) is not int or left<0 or (previous_left is not None and left>=previous_left)):
+                raise Stop('unverified shared quota response')
         except Stop as error:
             return f'API.SH {error}'
         if left is not None:
