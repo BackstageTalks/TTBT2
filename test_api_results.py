@@ -275,9 +275,14 @@ class Settlement(unittest.TestCase):
                 supplement=next(s for s in text.split('      - name: ') if 'ttbt_source_runner.py' in s)
                 self.assertIn("vars.TTBT_SOURCE_RUNNER_ENABLED == 'on'",supplement)
                 self.assertNotIn('secrets.TTD',supplement)
-                self.assertEqual(supplement.count('secrets.RAPIDAPI_KEY'),3)
-                for suffix in ('','_B','_BT'):
-                    self.assertIn('secrets.RAPIDAPI_KEY'+suffix+' }}',supplement)
+                # Czech Liga Pro / TT Cup share the fixed Czech live alias.
+                # Elite and the unused third live slot remain reserved; no
+                # additional API.SH transport enters the supplement.
+                self.assertEqual(supplement.count('secrets.RAPIDAPI_KEY'),1)
+                self.assertIn('secrets.RAPIDAPI_KEY_B }}',supplement)
+                self.assertNotIn('secrets.ASH_L',supplement)
+                self.assertNotIn('secrets.RAPIDAPI_KEY }}',supplement)
+                self.assertNotIn('secrets.RAPIDAPI_KEY_BT }}',supplement)
                 self.assertNotIn('RAPIDAPI',text.replace(supplement,''))
             else:
                 self.assertNotIn('RAPIDAPI',text)
