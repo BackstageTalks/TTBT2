@@ -71,8 +71,10 @@ def validated(event, day):
     """Require native ID, ordered distinct players, exact UTC day, legal best-of-five."""
     t = event["tournament"]
     cat = t.get("category") or {}
-    if cat.get("name") != "Czech Republic" or cat.get("id") not in (None, CATEGORY) or t.get("name") not in LEAGUES:
+    if cat.get("name") != "Czech Republic" or t.get("name") not in LEAGUES:
         return None
+    if cat.get("id") != CATEGORY or type(cat.get("id")) is not int:
+        raise ValueError("unverified native category")
     if (event.get("status") or {}).get("type") != "finished":
         return None
     if type(event.get("startTimestamp")) is not int:

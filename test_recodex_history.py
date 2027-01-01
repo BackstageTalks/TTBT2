@@ -5,6 +5,8 @@ import json
 from urllib.error import HTTPError
 import unittest
 from pathlib import Path
+import subprocess
+import os
 from unittest.mock import patch
 import ttbt_recodex_history as r
 
@@ -35,6 +37,30 @@ class Collector(unittest.TestCase):
         self.assertIsNone(r.validated(event(12,league="Other"),"2025-01-15"))
         e["awayScore"]["period1"]=10
         with self.assertRaises(ValueError): r.validated(e,"2025-01-15")
+    def test_workflow_requires_explicit_owner_phrase_exact_sha(self):
+        workflow=Path(".github/workflows/recodex-history.yml").read_text()
+        self.assertIn("vars.TTBT_RECODEX_HISTORY_ENABLED == 'on'",workflow)
+        self.assertIn("inputs.approved_main_sha == github.sha",workflow)
+        self.assertIn("inputs.owner_approval == 'OWNER_APPROVED_RECODEX_HISTORY'",workflow)
+        block=workflow.split("- name: Validate owner approval, exact main, selected alias and cap",1)[1]
+        shell=block.split("run: |",1)[1].split("      - name:",1)[0].strip()
+        shell=shell.replace("source scripts/quiet.sh","set -e")
+        prefix='git() { echo "$CHECKOUT_SHA"; }' + chr(10)
+        sha="a"*40
+        env=dict(os.environ,APPROVED_MAIN_SHA=sha,GITHUB_SHA=sha,CHECKOUT_SHA=sha,
+                 OWNER_APPROVAL="OWNER_APPROVED_RECODEX_HISTORY",KEY_ALIAS=ALIAS,MAX_CALLS="1")
+        for changed, expected in (({},0),({"APPROVED_MAIN_SHA":"a"*39},1),
+                                 ({"GITHUB_SHA":"b"*40},1),({"CHECKOUT_SHA":"b"*40},1),
+                                 ({"OWNER_APPROVAL":"no"},1)):
+            result=subprocess.run(["bash","-c",prefix+shell],env=dict(env,**changed),capture_output=True)
+            self.assertEqual(result.returncode,expected)
+    def test_native_category_id_is_mandatory(self):
+        for bad in (None, "1369", 1713, True):
+            e=event()
+            e["tournament"]["category"]["id"]=bad
+            rows, counts=r.normalize([e],"2025-01-15")
+            self.assertEqual(rows,[])
+            self.assertEqual(counts["held"],1)
     def test_extra_period_and_self_identity(self):
         e=event()
         e["homeScore"]["period5"]=11

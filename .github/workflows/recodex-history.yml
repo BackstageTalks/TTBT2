@@ -2,6 +2,14 @@ name: REcodeX isolated historical table tennis
 on:
   workflow_dispatch:
     inputs:
+      approved_main_sha:
+        type: string
+        required: true
+        description: Exact reviewed and owner-approved 40-character main SHA
+      owner_approval:
+        type: string
+        required: true
+        description: Enter OWNER_APPROVED_RECODEX_HISTORY only after explicit owner approval
       key_alias:
         type: choice
         required: true
@@ -20,11 +28,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_HISTORY_ENABLED == 'on'
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_HISTORY_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_RECODEX_HISTORY'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       DATA_REPO: ${{ vars.DATA_REPO }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
       KEY_ALIAS: ${{ inputs.key_alias }}
       MAX_CALLS: ${{ inputs.max_calls }}
     steps:
@@ -34,9 +44,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
-      - name: Validate selected alias and cap
+      - name: Validate owner approval, exact main, selected alias and cap
         run: |
           source scripts/quiet.sh
+          [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$APPROVED_MAIN_SHA" == "$GITHUB_SHA" && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" ]]
+          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_RECODEX_HISTORY ]]
           case "$KEY_ALIAS" in
             RAPIDAPI_KEY|RAPIDAPI_KEY_B|RAPIDAPI_KEY_BT|RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
             *) exit 2 ;;
