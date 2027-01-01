@@ -90,7 +90,7 @@ jobs:
         run: |
           source scripts/quiet.sh
           mkdir capture
-          python3 -c 'from ttbt_issue_guard import *; import os; ready=prepare(Path("state/elite"),Path("capture"),timestamp(),parse_time(Path("official-html/refresh-started").read_text()),book=os.environ["BOOK"]); print(len(ready)); print("ready="+str(bool(ready)).lower(), file=open(os.environ["GITHUB_OUTPUT"],"a"))'
+          python3 -c 'from ttbt_issue_guard import *; import os; ready=prepare(Path("state/elite"),Path("capture"),timestamp(),parse_time(Path("official-html/refresh-started").read_text()),book=os.environ["BOOK"],cached_schedule=Path("official-html/cache-used").is_file()); print(len(ready)); print("ready="+str(bool(ready)).lower(), file=open(os.environ["GITHUB_OUTPUT"],"a"))'
       - name: Reserve the most this run can spend before contacting paid provider
         if: steps.readiness.outputs.ready == 'true'
         id: reserve

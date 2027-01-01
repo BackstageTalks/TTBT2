@@ -18,6 +18,7 @@ def official(root, temp, now, output, read=refresh):
         # Downstream pricing guard uses the verified original source observation
         # boundary; never invent a new observation time for cached cards.
         (temp / "refresh-started").write_text(boundary.isoformat())
+        (temp / "cache-used").touch()
         print("health=PARTIAL_CACHED_SCHEDULE",file=output,flush=True)
         return
     try:
@@ -27,6 +28,7 @@ def official(root, temp, now, output, read=refresh):
             boundary=usable(root,datetime.now(timezone.utc),CURRENT)
             if boundary:
                 (temp / "refresh-started").write_text(boundary.isoformat())
+                (temp / "cache-used").touch()
                 print("health=PARTIAL_CACHED_SCHEDULE",file=output,flush=True)
                 return
             print("health=FAILED_HTTP_429_NO_VALID_RECEIPT",file=output,flush=True)

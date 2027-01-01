@@ -1,9 +1,10 @@
 """Strict opt-in whole-slate official schedule receipt; never a settlement authority."""
 import datetime as dt
 import hashlib,json,re
+from collections import Counter
 from pathlib import Path
 from ttbt import parse_time,UTC
-from ttbt_official_elite import SOURCE,WARSAW,list_tournaments
+from ttbt_official_elite import SOURCE,WARSAW,list_tournaments,parse_tournament
 
 NAME="official-schedule-receipt.json"
 REUSE=dt.timedelta(minutes=75)
@@ -40,18 +41,50 @@ def make(root,temp,cards,started,checked,visited):
         today,tomorrow=_days(started)
         if _days(checked)!=[today,tomorrow]:return False
         local=started.astimezone(WARSAW).replace(tzinfo=None)
-        days={}
+        days={};reconstructed={};parsed_ids=set()
         for day in (today,tomorrow):
             p=temp/f"day-{day}-1.html"
             if not p.is_file() or p.is_symlink():return False
-            raw=p.read_bytes()
-            # Empty/unparseable pages do not establish expected-day coverage.
-            listed={k:v for k,v in list_tournaments(raw.decode("utf-8-sig")).items() if v.date()==day}
+            raw=p.read_bytes();observed=dt.datetime.fromtimestamp(p.stat().st_mtime,UTC)
+            if not started<=observed<=checked:return False
+            html=raw.decode("utf-8-sig")
+            # The normal parser ignores malformed event articles; receipt proof
+            # requires every actual source article to map once, no omissions.
+            articles=re.findall(r'<article\b[^>]*\bclass="event"[^>]*>(.*?)</article>',html,re.S)
+            all_listed=list_tournaments(html)
+            if not articles or len(articles)!=len(all_listed) or len(re.findall(r'<article\b[^>]*\bclass="event"[^>]*>',html,re.S))!=len(articles):return False
+            listed={k:v for k,v in all_listed.items() if v.date()==day}
             if not listed:return False
             expected={k for k,v in listed.items() if v<=local+HORIZON}
             if not expected<=visited or any(not (temp/f"event-{k}.html").is_file() or (temp/f"event-{k}.html").is_symlink() for k in expected):return False
-            days[str(day)]={"listing_sha256":hashlib.sha256(raw).hexdigest(),"tournaments":sorted(expected)}
+            pages={}
+            for k in sorted(expected):
+                f=temp/f"event-{k}.html";page=f.read_bytes();seen=dt.datetime.fromtimestamp(f.stat().st_mtime,UTC)
+                if not started<=seen<=checked:return False
+                html_page=page.decode("utf-8-sig")
+                tables=[z for z in re.findall(r"<table\b[^>]*>.*?</table>",html_page,re.S) if "Zawodnik 1" in z and "Zawodnik 2" in z and "Wynik" in z]
+                if len(tables)!=1:return False
+                table=tables[0];source_rows=re.findall(r"<tr\b[^>]*>(.*?)</tr>",table,re.S)
+                if len(source_rows)!=len(re.findall(r"<tr\b[^>]*>",table,re.S)):return False
+                data_rows=0
+                for row in source_rows:
+                    cells=re.findall(r"<td\b[^>]*>(.*?)</td>",row,re.S)
+                    if cells:
+                        if len(cells)!=5:return False
+                        data_rows+=1
+                    elif not re.search(r"<th\b[^>]*>.*?</th>",row,re.S):return False
+                counts=Counter();parsed=parse_tournament(html_page,k,listed[k],seen,counts)
+                if not parsed or len(parsed)!=data_rows or any(counts.values()):return False
+                pages[k]=hashlib.sha256(page).hexdigest()
+                for c in parsed:
+                    if c.id in parsed_ids:return False
+                    parsed_ids.add(c.id)
+                    if c.score is None:
+                        row=[c.id,c.time.isoformat(),c.name_a,c.name_b,None,None,"TT Elite Series","scheduled",c.player_a_id,c.player_b_id,c.observed.isoformat(),c.source]
+                        reconstructed[c.id]=row
+            days[str(day)]={"listing_sha256":hashlib.sha256(raw).hexdigest(),"tournaments":sorted(expected),"pages":pages}
         future=_future(cards,checked)
+        if future!=_future(reconstructed,checked):return False
         offered={}
         for uid,(start,seen,proof) in future.items():
             tid=uid.split(":")[1]
@@ -76,13 +109,14 @@ def usable(root,now,ttl):
         rec=json.loads(p.read_bytes())
         if set(rec)!={"schema","started","checked","days","rows"} or rec["schema"]!=SCHEMA:return False
         started,checked=map(parse_time,(rec["started"],rec["checked"]))
-        if not started<=checked<=now or not dt.timedelta(0)<=now-checked<=ttl or now-started>CURRENT:return False
+        if not started<=checked<=now or not dt.timedelta(0)<=now-checked<=ttl or now-started>ttl:return False
         expected={str(d) for d in _days(now)}
         if set(rec["days"])!=expected or {str(d) for d in _days(started)}!=expected:return False
         for day,item in rec["days"].items():
-            if set(item)!={"listing_sha256","tournaments"} or not re.fullmatch(r"[a-f0-9]{64}",item["listing_sha256"]):return False
+            if set(item)!={"listing_sha256","tournaments","pages"} or not re.fullmatch(r"[a-f0-9]{64}",item["listing_sha256"]):return False
             ids=item["tournaments"]
             if not isinstance(ids,list) or len(set(ids))!=len(ids) or not all(isinstance(x,str) and x.isdigit() for x in ids):return False
+            if not isinstance(item["pages"],dict) or set(item["pages"])!=set(ids) or not all(re.fullmatch(r"[a-f0-9]{64}",v) for v in item["pages"].values()):return False
         from ttbt_elite_live import load_quarantine
         if load_quarantine(root):return False
         cards=json.loads((root/"official.json").read_bytes())
@@ -94,7 +128,7 @@ def usable(root,now,ttl):
             if not started<=seen<=checked or not re.fullmatch(r"[a-f0-9]{64}",r["sha256"]):return False
             if now+LEAD<start<=now+HORIZON:
                 if not re.fullmatch(r"official-elite:\d+:\d+",uid) or not any(uid.split(":")[1] in v["tournaments"] for v in rec["days"].values()):return False
-                if not now-CURRENT<=seen<=now:return False
+                if not now-ttl<=seen<=now:return False
                 wanted[uid]=(start,seen,r["sha256"])
         # Exact set, no new/changed/withdrawn row allowed; no partial cache as day's full slate.
         today=_days(now)[0]

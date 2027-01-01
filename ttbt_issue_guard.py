@@ -15,12 +15,13 @@ def fingerprint(quote):
                                      ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
 
 
-def prepare(root,temp,now,refresh_started,scope=None,locks=None,book=None):
+def prepare(root,temp,now,refresh_started,scope=None,locks=None,book=None,*,cached_schedule=False):
     """Call after the official refresh and before asking for prices.
 
     `locks` names the fixtures confirmed by this run when others rest on an earlier, still current row.
     Those may get a price, whose bookmaker confirms players and kickoff, but no new LOCKS pick.
     """
+    if type(cached_schedule) is not bool:raise ValueError('invalid cached schedule mode')
     if (scope is None)!=(locks is None) or scope is not None and not set(locks)<=set(scope):
         raise ValueError('incomplete issuance scope')
     if refresh_started>now:
@@ -31,7 +32,7 @@ def prepare(root,temp,now,refresh_started,scope=None,locks=None,book=None):
         fresh.intersection_update(scope)
     if fresh:
         # Fortuna's shorter price horizon must not create new odds-independent LOCKS.
-        lock_fresh = fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started) & fresh
+        lock_fresh = set() if cached_schedule else fresh_frozen_forecasts(cards,forecasts,now,observed_since=refresh_started) & fresh
         prior = {i:sorted({fingerprint(q) for q in forecasts[i]['quotes']}) for i in sorted(fresh)}
         proof = dict(began=now.isoformat(),refresh_started=refresh_started.isoformat(),prior=prior,
                      locks=sorted(lock_fresh if locks is None else lock_fresh & set(locks)))
