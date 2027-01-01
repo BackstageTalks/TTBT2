@@ -72,3 +72,10 @@ class Tests(unittest.TestCase):
         with patch.object(w,"git",side_effect=["","base","","base",None,str(r.ROOT/"x"),None,r.Stop(),None,None,None,"{}"]) as git:
             w.write(r.ROOT/"x",{})
             self.assertTrue(any(c.args[:2]==("pull","--rebase") for c in git.call_args_list))
+    def test_gateway_across_aliases(self):
+        c=dict(source="recodex",alias=LIVE["czech"],reserved=AT.isoformat())
+        self.write(r.ROOT/"claims"/"a.json",c)
+        self.write(r.ROOT/"outcomes"/"a.json",dict(status="complete",claim_sha256=r.digest(c),
+                   quota=dict(gateway_left=0,gateway_reset=AT.timestamp()+500)))
+        self.assertEqual(r.budget(self.root,LIVE["elite"],AT),0)
+        self.assertEqual(r.budget(self.root,LIVE["elite"],AT+timedelta(seconds=501)),50)

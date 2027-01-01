@@ -158,23 +158,37 @@ def unresolved(ledger, covered, at):
 
 def budget(root,alias,at):
     history=[]
+    gateway=[]
     for f in (root/ROOT/"claims").glob("*.json"):
         claim=load(f)
-        if claim.get("alias")!=alias:continue
+        if claim.get("alias")!=alias and claim.get("source")!="recodex":continue
         row=dict(at=utc(claim["reserved"]).timestamp(),count=1)
         outcome=root/ROOT/"outcomes"/f.name
         if outcome.exists():
             result=load(outcome)
             if result.get("status")=="complete" and result.get("claim_sha256")==digest(claim):
                 row.update(result.get("quota",{}))
-        history.append(row)
+        if claim.get("source")=="recodex":gateway.append(row)
+        if claim.get("alias")==alias:history.append(row)
     start=at.replace(day=1,hour=0,minute=0,second=0,microsecond=0).timestamp()
     if alias=="ASH_L":
         path=root/"elite/apish/state.json"
         book=load(path) if path.exists() else {}
         month=at.strftime("%Y-%m")
         left=book.get("left") if book.get("left_month")==month else None
-        return min(80, left-20 if left is not None else 80, 900-book.get("used",{}).get(month,0))-sum(r["at"]>=start for r in history) if all(r.get("credits",1000)>20 for r in history if r["at"]>=start) else 0
+        used=sum(r["at"]>=start for r in history)
+        if any(r.get("credits",1000)<=20 for r in history if r["at"]>=start):
+            return 0
+        return min(80, left-20 if left is not None else 80,
+                   900-book.get("used",{}).get(month,0))-used
+    # Charge unresolved grants against the last known shared gateway balance.
+    balance=None
+    for row in sorted(gateway,key=lambda r:r["at"]):
+        if row.get("gateway_reset",0)>at.timestamp():
+            balance=row["gateway_left"]
+        elif balance is not None:
+            balance-=1
+    if balance is not None and balance<=0:return 0
     return quota.capacity(history,at.timestamp(),start,20_000_001)
 
 
@@ -208,8 +222,11 @@ def collect(root,writer,env,covered,clock=now,opener=None):
                 with opener.open(req,timeout=30) as resp:
                     require(resp.status==200,"unexpected_status")
                     proof=quota.window(resp.headers,clock().timestamp())
-                    require(0<gate_header(resp.headers,"remaining")<gate_header(resp.headers,"limit")
-                            and gate_header(resp.headers,"reset")>0,"gateway_exhausted")
+                    gateway_left=gate_header(resp.headers,"remaining")
+                    seconds=gate_header(resp.headers,"reset")
+                    require(0<=gateway_left<gate_header(resp.headers,"limit") and 0<seconds<=32*quota.DAY,
+                            "gateway_unverified")
+                    proof.update(gateway_left=gateway_left,gateway_reset=clock().timestamp()+seconds)
                     raw=resp.read(20_000_001)
                     require(len(raw)<=20_000_000,"oversize")
                     proof.update(bytes=len(raw))
