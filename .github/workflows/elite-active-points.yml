@@ -40,7 +40,8 @@ jobs:
           set -eu -o pipefail
           [[ "$APPROVED_MAIN_SHA" =~ ^[a-f0-9]{40}$ && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" && "$GITHUB_SHA" == "$APPROVED_MAIN_SHA" ]]
           [[ "$APPROVED_SOURCE_SHA256" == e8e924e698670de22b0e75677be236145e839e5a5defd65107ac8b249c8e4c6d ]]
-          python3 ttbt_active_points.py
+          [[ "$DATA_REPO" == BackstageTalks/TTBT ]]
+          python3 ttbt_active_points.py --preflight
       - name: Read verified private state
         env:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}

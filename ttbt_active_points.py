@@ -87,8 +87,10 @@ def guard(env):
     approved=env.get("APPROVED_MAIN_SHA","")
     require(re.fullmatch(r"[a-f0-9]{40}",approved) and approved==env.get("GITHUB_SHA"),"main_approval_mismatch")
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--perform",action="store_true");args=p.parse_args(argv)
+    p=argparse.ArgumentParser(description=__doc__);mode=p.add_mutually_exclusive_group();mode.add_argument("--perform",action="store_true");mode.add_argument("--preflight",action="store_true");args=p.parse_args(argv)
     try:
+        if args.preflight:
+            guard(os.environ);print('{"status":"preflight_authorized","provider_calls":0}');return 0
         if not args.perform:
             print(json.dumps({"status":"default_off","expected_delta":COUNTS[3],"provider_calls":0}));return 0
         guard(os.environ);root=Path("state").resolve()

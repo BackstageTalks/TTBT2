@@ -48,11 +48,17 @@ class StageTests(unittest.TestCase):
              "GITHUB_RUN_ATTEMPT":"1","SPORT_SPLIT_ENABLED":"on","DATA_REPO":"BackstageTalks/TTBT","TTBT_ELITE_ACTIVE_POINTS_ENABLED":"on",
              "OWNER_APPROVAL":m.APPROVAL,"APPROVED_SOURCE_SHA256":m.SOURCE_SHA,"APPROVED_MAIN_SHA":"a"*40,"GITHUB_SHA":"a"*40}
         m.guard(env)
+        with patch.dict(os.environ,dict(env,DATA_REPO="BackstageTalks/OtherPrivate"),clear=True),patch.object(Path,"read_bytes",side_effect=AssertionError("wrong repo cannot read")):
+            self.assertEqual(m.main(["--preflight"]),2)
+        with patch.dict(os.environ,env,clear=True),patch.object(Path,"read_bytes",side_effect=AssertionError("preflight cannot read")):
+            self.assertEqual(m.main(["--preflight"]),0)
         for k in ("TTBT_ELITE_ACTIVE_POINTS_ENABLED","OWNER_APPROVAL","APPROVED_SOURCE_SHA256","APPROVED_MAIN_SHA","DATA_REPO"):
             with self.assertRaises(m.Stop):m.guard(dict(env,**{k:"wrong"}))
     def test_exact_private_single_path_workflow(self):
         s=Path(".github/workflows/elite-active-points.yml").read_text()
         self.assertIn("group: ttbt-fortuna-daily",s);self.assertIn("git add -- \"$target\"",s)
         self.assertIn("git diff --cached --name-only",s);self.assertIn("inputs.approved_main_sha == github.sha",s)
+        self.assertLess(s.index('[[ "$DATA_REPO" == BackstageTalks/TTBT ]]'),s.index("SPORT_DATA_TOKEN:"))
+        self.assertLess(s.index("ttbt_active_points.py --preflight"),s.index("bash scripts/read-state.sh"))
         self.assertNotIn("RAPIDAPI_KEY",s);self.assertNotIn("schedule:",s);self.assertNotIn("--force",s)
 if __name__=="__main__":unittest.main()
