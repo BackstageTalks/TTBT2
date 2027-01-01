@@ -1,0 +1,76 @@
+name: TDB Elite already-held source staging
+on:
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        required: true
+        type: string
+      owner_approval:
+        required: true
+        type: string
+        description: OWNER_APPROVED_TDB_ELITE_EARLY_SOURCE_STAGE_50331
+      manifest_sha256:
+        required: true
+        type: string
+        description: Exact reviewed source manifest SHA256
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-allsports-history
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_ELITE_APISH_STAGE_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_TDB_ELITE_EARLY_SOURCE_STAGE_50331'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_ELITE_APISH_STAGE_ENABLED: ${{ vars.TTBT_ELITE_APISH_STAGE_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      APPROVED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate exact owner SHA and source manifest, dry aggregate
+        run: |
+          source scripts/quiet.sh
+          [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" && "$GITHUB_SHA" == "$APPROVED_MAIN_SHA" ]]
+          [[ "$APPROVED_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(sha256sum docs/tdb-elite-apish-early-manifest.json | cut -d' ' -f1)" == "$APPROVED_MANIFEST_SHA256" ]]
+          python3 ttbt_stage_elite_apish.py
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Verify all held source blobs and materialize private source-only archive
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_stage_elite_apish.py --perform
+      - name: Persist exact two private research files once, verify remote readback
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        working-directory: state
+        run: |
+          source ../scripts/quiet.sh
+          set -eu -o pipefail
+          folder=research/tdb-elite-apish-early/v1
+          base=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
+          git add -- "$folder/matches.json.gz" "$folder/manifest.json"
+          expected=$(printf '%s\n%s' "$folder/manifest.json" "$folder/matches.json.gz")
+          [[ "$(git diff --cached --name-only)" == "$expected" ]]
+          sha_data=$(sha256sum "$folder/matches.json.gz" | cut -d' ' -f1)
+          sha_manifest=$(sha256sum "$folder/manifest.json" | cut -d' ' -f1)
+          git commit -m "Archive verified early 2026 TT Elite source facts"
+          head=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          [[ "$(git show "FETCH_HEAD:$folder/matches.json.gz" | sha256sum | cut -d' ' -f1)" == "$sha_data" ]]
+          [[ "$(git show "FETCH_HEAD:$folder/manifest.json" | sha256sum | cut -d' ' -f1)" == "$sha_manifest" ]]
