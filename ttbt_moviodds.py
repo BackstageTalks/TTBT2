@@ -123,18 +123,11 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     if not path.exists() and not enabled:
         return 0
     ledger, now = load(path) if path.exists() else {}, clock()
-    elite = {}
-    if enabled:
-        try:
-            elite = elite_open(state, now)
-        except (OSError, ValueError, TypeError, KeyError, IndexError):
-            print("::warning::Elite snapshot unavailable")
+    # The supplement must not spend any additional MOV day on Elite,
+    # whose official/TTD settlement remains independent.
     waiting = open_picks(ledger, now)
     # A match just before midnight UTC may end on the next day. Two newest days are enough for one run.
     days = sorted({day for p in waiting for day in dates(p, now)}, reverse=True)[:2]
-    # Preserve league coverage and reuse each complete UTC day for Elite.
-    extra = {day for p in elite.values() for day in dates(p, now)} - set(days)
-    days.extend(sorted(extra, reverse=True)[:2-len(days)])
     if not days:
         return 0
     folder.mkdir(exist_ok=True)
@@ -162,11 +155,23 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     count(settled=done, failed=failed)
     if not failed and enabled:
-        covered=[k for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)]
-        settle(elite, found, now, days)  # temporary copies only
-        snapshot={k:p for k,p in elite.items() if dates(p,now)<=set(days)}
+        covered={k:{field:p[field] for field in ("league","start","ids")}
+                 for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)}
+        from ttbt_source_bindings import LABELS,record_mov
+        covered={uid:p for uid,p in covered.items() if p["league"] in LABELS}
         marker=Path(os.environ["RUNNER_TEMP"])/"mov-covered.json"
-        marker.write_text(json.dumps(dict(league=covered,elite=snapshot,at=now.isoformat())),encoding="utf8")
+        completed=clock()
+        snapshot=dict(schema=2,run=os.environ["GITHUB_RUN_ID"],
+            league=covered,elite={},days=sorted(days),started=now.isoformat(),
+            at=completed.isoformat())
+        # Preserve the exact completed MOV read, durably in the same ordinary
+        # private-state commit as the result and count. No later timestamp
+        # may stand in for it. If this fails, the supplement stays closed.
+        try:
+            if covered and record_mov(state,snapshot):
+                marker.write_text(json.dumps(snapshot),encoding="utf8")
+        except (OSError,ValueError,TypeError):
+            print("::warning::TT MOV observation unavailable")
     return int(failed)
 
 

@@ -24,7 +24,7 @@ class Opener:
 def ra_event():
     return dict(id=19,startTimestamp=int((AT-timedelta(minutes=90)).timestamp()),
         tournament=dict(name='Czech Liga Pro',category=dict(id=1369,name='Czech Republic')),
-        status=dict(type='finished'),homeTeam=dict(id=22,name='A A'),awayTeam=dict(id=33,name='B B'),
+        status=dict(type='finished'),homeTeam=dict(id=22,name='Test One'),awayTeam=dict(id=33,name='Test Two'),
         homeScore=dict(current=3,period1=11,period2=11,period3=11),
         awayScore=dict(current=0,period1=5,period2=6,period3=8))
 def headers():
@@ -33,45 +33,142 @@ def headers():
         for suffix,val in zip(('limit','remaining','reset'),vals):h[prefix+suffix]=str(val)
     return h
 import tempfile
+from ttbt_source_bindings import record_mov,record_apish,OBS,exact_binding
+
 class Tests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         (self.root/"leagues").mkdir()
-        self.p=dict(pick(),league="Czech Liga Pro")
-        self.env={"GITHUB_RUN_ID":"1","ASH_L":"fake",LIVE["czech"]:"synthetic"}
-    def write(self,path,obj):
+        self.p=dict(pick(),league="Czech Liga Pro",ids=["22","33"],players=["Test One","Test Two"],
+                    issued=(AT-timedelta(hours=3)).isoformat())
+        self.env={"GITHUB_RUN_ID":"2",LIVE["czech"]:"synthetic"}
+        self.root_ledger=Path("leagues/ledger.json")
+    def write(self,path,obj,before_append=None):
+        if before_append is not None:r.require(before_append(),"admission_changed")
         f=self.root/path
         f.parent.mkdir(parents=True,exist_ok=True)
         f.write_text(json.dumps(obj))
-    def run_case(self,covered=("x",)):
-        self.write(Path("leagues/ledger.json"),{"x":self.p})
-        op=Opener(Response(dict(events=[ra_event()]),headers()))
-        with patch.object(r,"ash_fetch",return_value=([],998)) as ash:
-            r.collect(self.root,self,self.env,covered,lambda:AT,op)
-        return ash.call_count,len(op.calls)
-    def test_chain(self):
-        self.assertEqual(self.run_case(),(1,1))
-        self.assertEqual(self.run_case(),(0,0))
-    def test_no_mov(self):
-        self.assertEqual(self.run_case([]),(0,0))
+    def refresh(self):pass
+    def settle(self,path,at):
+        claim=r.load(self.root/r.ROOT/"claims"/path.name)
+        out=r.load(self.root/path)
+        ledger=r.load(self.root/self.root_ledger)
+        if r.reconcile_outcome(ledger,claim,out,at,path.name):
+            self.write(self.root_ledger,ledger)
+    def marker(self,covered=("x",),observed=AT,run=None):
+        return dict(schema=2,run=run or self.env["GITHUB_RUN_ID"],league={k:{field:self.p[field] for field in ("league","start","ids")} for k in covered},
+                    elite={},days=[DAY],started=observed.isoformat(),at=observed.isoformat())
+    def row(self,event=19,ids=(22,33),status="inprogress"):
+        return [event,self.p["start"],"Test One","Test Two","Czech Liga Pro Czech Republic",status,
+                [1,0],[[11,8]],list(ids)]
+    def setup_witnesses(self,earlier=True,apish=True,rows=None):
+        self.write(self.root_ledger,{"x":self.p})
+        if earlier:record_mov(self.root,self.marker(observed=AT-timedelta(minutes=12),run="1"))
+        if apish:
+            record_apish(self.root,"8",DAY,AT-timedelta(minutes=8),AT-timedelta(minutes=7),
+                         rows if rows is not None else [self.row()],{"x":self.p})
+        current=self.marker()
+        record_mov(self.root,current)
+        return current
+    def run_case(self,marker=None,events=None,op=None):
+        marker=marker or self.setup_witnesses()
+        op=op or Opener(Response(dict(events=[ra_event()] if events is None else events),headers()))
+        # Even if the old API.SH function is called by accident, fail this test.
+        with patch("ttbt_apish.fetch",side_effect=AssertionError("unexpected duplicate API.SH call")) as ash:
+            r.collect(self.root,self,self.env,marker,lambda:AT,op)
+            ash.assert_not_called()
+        return len(op.calls)
+    def test_exact_native_final_settles_and_replay_no_calls(self):
+        marker=self.setup_witnesses()
+        self.assertEqual(self.run_case(marker),1)
+        p=r.load(self.root/self.root_ledger)["x"]
+        self.assertEqual(p["score"],[3,0])
+        self.assertEqual(p["recodex"],"19")
+        self.assertEqual(p["issued"],self.p["issued"])
+        self.assertEqual(p["players"],self.p["players"])
+        claim=r.load(next((self.root/r.ROOT/"claims").glob("*.json")))
+        self.assertEqual(claim["mov_proofs"]["x"]["run"],"1")
+        self.assertEqual(claim["mov_proofs"]["x"]["observed"],(AT-timedelta(minutes=12)).isoformat())
+        self.assertEqual(claim["apish_proofs"]["x"]["run"],"8")
+        self.assertEqual(self.run_case(marker),0)
+    def test_reverse_issued_orientation(self):
+        self.p["ids"].reverse();self.p["players"].reverse()
+        self.assertEqual(self.run_case(),1)
+        self.assertEqual(r.load(self.root/self.root_ledger)["x"]["score"],[0,3])
+    def test_missing_prior_mov_holds_not_substituted(self):
+        self.assertEqual(self.run_case(self.setup_witnesses(earlier=False)),0)
+    def test_no_ordinary_apish_witness_does_not_query(self):
+        self.assertEqual(self.run_case(self.setup_witnesses(apish=False)),0)
+    def test_duplicate_native_apish_fixture_holds(self):
+        self.assertEqual(self.run_case(self.setup_witnesses(rows=[self.row(),self.row()])),0)
+    def test_apish_missing_or_finished_holds(self):
+        for rows in ([],[self.row(status="finished")]):
+            self.assertEqual(self.run_case(self.setup_witnesses(rows=rows)),0)
+    def test_wrong_recodex_event_is_private(self):
+        event=ra_event();event["id"]=20
+        self.assertEqual(self.run_case(events=[event]),1)
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+    def test_conflicting_recodex_row_holds(self):
+        event=ra_event();event["id"]=20
+        self.assertEqual(self.run_case(events=[ra_event(),event]),1)
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+    def test_duplicate_recodex_row_holds(self):
+        self.assertEqual(self.run_case(events=[ra_event(),ra_event()]),1)
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+    def test_changed_native_order_holds(self):
+        event=ra_event();event["homeTeam"],event["awayTeam"]=event["awayTeam"],event["homeTeam"]
+        self.assertEqual(self.run_case(events=[event]),1)
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+    def test_nearest_competing_and_used_fixture_hold(self):
+        ledger={"x":self.p,"y":dict(self.p)}
+        self.assertIsNone(exact_binding("x",self.p,ledger,[self.row()]))
+        ledger["y"].update(start=(AT-timedelta(minutes=40)).isoformat(),score=[3,0],result_start=self.p["start"])
+        self.assertIsNone(exact_binding("x",self.p,ledger,[self.row()]))
+    def test_missing_outcome_holds_without_repeat(self):
+        marker=self.setup_witnesses()
+        op=Opener(None)
+        with patch.object(op,"open",side_effect=TimeoutError()):
+            r.collect(self.root,self,self.env,marker,lambda:AT,op)
+        self.assertEqual(len(list((self.root/r.ROOT/"claims").glob("*.json"))),1)
+        self.assertEqual(self.run_case(marker),0)
+    def test_current_marker_not_persisted_no_call(self):
+        self.write(self.root_ledger,{"x":self.p})
+        op=Opener(Response(dict(events=[]),headers()))
+        with self.assertRaises(r.Stop):
+            r.collect(self.root,self,self.env,self.marker(),lambda:AT,op)
+        self.assertEqual(op.calls,[])
+    def test_moved_target_cannot_reuse_old_marker(self):
+        marker=self.setup_witnesses()
+        self.p["start"]=(AT-timedelta(minutes=95)).isoformat()
+        self.write(self.root_ledger,{"x":self.p})
+        self.assertEqual(self.run_case(marker),0)
+    def test_mov_stamp_requires_run_digest_days_start_and_identity(self):
+        p=dict(self.p,id="x",league="czech")
+        good=dict(schema=2,id="x",league="czech",source="mov",status="unresolved",
+                  observed=AT.isoformat(),started=AT.isoformat(),target_start=self.p["start"],
+                  target_sha256=r.target_proof("x",p),run="1",mov_snapshot_sha256="a"*64,complete_days=[DAY])
+        self.assertTrue(r.valid_mov_proof(good,"x",p,AT))
+        for field in ("run","mov_snapshot_sha256","complete_days","started","target_start","target_sha256","schema"):
+            bad=dict(good);bad.pop(field)
+            self.assertFalse(r.valid_mov_proof(bad,"x",p,AT),field)
     def test_young(self):
         self.p["start"]=(AT-timedelta(minutes=74)).isoformat()
-        self.assertEqual(self.run_case(),(0,0))
-    def test_final(self):
-        self.p["score"]=[3,0]
-        self.assertEqual(self.run_case(),(0,0))
-    def test_pending(self):
-        self.write(r.ROOT/"claims"/"a.json",dict(reserved=AT.isoformat(),alias=LIVE["czech"]))
-        self.assertEqual(r.budget(self.root,LIVE["czech"],AT),49)
+        self.assertEqual(self.run_case(),0)
     def test_disabled(self):
         with patch.dict("os.environ",{},clear=True):r.main()
-    def test_rebase(self):
+    def test_rebase_only_outcome(self):
         w=r.Writer(self.root,{})
         with patch.object(w,"git",side_effect=["","base","","base",None,str(r.ROOT/"x"),None,r.Stop(),None,None,None,"{}"]) as git:
             w.write(r.ROOT/"x",{})
             self.assertTrue(any(c.args[:2]==("pull","--rebase") for c in git.call_args_list))
+    def test_reservation_never_rebases_competing_claim(self):
+        w=r.Writer(self.root,{})
+        with patch.object(w,"git",side_effect=["","base","","base",None,str(r.ROOT/"x"),None,r.Stop()]) as git:
+            with self.assertRaises(r.Stop):
+                w.write(r.ROOT/"x",{},before_append=lambda:True)
+            self.assertFalse(any(c.args[:2]==("pull","--rebase") for c in git.call_args_list))
     def test_gateway_across_aliases(self):
         c=dict(source="recodex",alias=LIVE["czech"],reserved=AT.isoformat())
         self.write(r.ROOT/"claims"/"a.json",c)
@@ -79,103 +176,58 @@ class Tests(unittest.TestCase):
                    quota=dict(gateway_left=0,gateway_reset=AT.timestamp()+500)))
         self.assertEqual(r.budget(self.root,LIVE["elite"],AT),0)
         self.assertEqual(r.budget(self.root,LIVE["elite"],AT+timedelta(seconds=501)),50)
-    def elite(self,minutes=90):
-        from ttbt_settle_display import NAME,SOURCE
-        uid="official-elite:7:1"
-        start=(AT-timedelta(minutes=minutes)).isoformat()
-        card=[uid,start,"Adam Alfa","Boris Beta",None,None,"TT Elite Series","scheduled","a","b",start,SOURCE+"7"]
-        self.write(Path("elite/official.json"),{uid:card})
-        p=dict(start=start,ids=["a","b"],players=card[2:4],source=card[11],issued=(AT-timedelta(hours=5)).isoformat())
-        self.write(Path("elite")/NAME/"daily150.json",[dict(picks={uid:p})])
-        self.write(Path("elite")/NAME/"winners.json",{uid:p})
-        self.write(Path("elite/independent/test.json"),{uid:p})
-        return card
-
-    def mov(self,rows=()):
+    def test_elite_only_no_extra_mov_calls(self):
         import ttbt_moviodds as mov
-        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on"}):
-            self.assertEqual(mov.main(self.root,"test",lambda day,key:dict(state="complete",results=rows),lambda:AT),0)
-        return r.load(self.root/"mov-covered.json")
-
-    def test_elite_only_deduplicates_and_routes_poland(self):
-        card=self.elite()
-        snap=self.mov()
-        self.assertEqual(list(snap["elite"]),[card[0]])
-        self.env[LIVE["elite"]]="elite-key"
+        self.write(self.root_ledger,{"x":dict(self.p,league="TT Elite Series")})
+        # Elite never appears in leagues/ledger; this intentionally exercises an
+        # empty league ledger with an official Elite card separately.
+        self.write(self.root_ledger,{})
+        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on","GITHUB_RUN_ID":"2"}), patch.object(mov,"elite_open",side_effect=AssertionError("Elite supplement removed")):
+            calls=[]
+            self.assertEqual(mov.main(self.root,"test",lambda day,key:calls.append(day),lambda:AT),0)
+            self.assertEqual(calls,[])
+    def test_existing_refresh_records_one_real_fresh_read_without_extra_request(self):
+        import ttbt_leagues as L
+        folder=self.root/"elite/apish/days";folder.mkdir(parents=True)
+        for day in range(24,32):(folder/f"2026-12-{day}.json.gz").touch()
+        self.write(Path("elite/apish/state.json"),{"used":{}})
+        start=AT-timedelta(minutes=8);end=AT-timedelta(minutes=7)
+        event=dict(id=19,start_time=self.p["start"],tournament=dict(name="Czech Liga Pro"),
+                   category=dict(name="Czech Republic"),home_team=dict(id=22,name="Test One"),
+                   away_team=dict(id=33,name="Test Two"),status="inprogress",
+                   raw=dict(homeScore=dict(current=1,period1=11),awayScore=dict(current=0,period1=8)))
+        with patch.dict("os.environ",{"TTBT_SOURCE_RUNNER_ENABLED":"on","GITHUB_RUN_ID":"8"}), patch.object(
+                L,"day_list",return_value=([event],999)) as day_list, patch.object(L,"timestamp",side_effect=[start,end]):
+            self.assertIsNone(L.refresh(self.root,"test",AT,opener=object(),ledger={"x":self.p}))
+            self.assertEqual(day_list.call_count,1)
+            self.assertTrue(day_list.call_args.kwargs["fresh"])
+        packet=r.load(next((self.root/OBS).glob("apish-*.json")))
+        self.assertEqual(packet["started"],start.isoformat())
+        self.assertEqual(packet["observed"],end.isoformat())
+        self.assertEqual(packet["targets"]["x"]["binding"]["event"],"19")
+    def test_cup_uses_czech_key_and_native_binding(self):
+        self.p["league"]="TT Cup";row=self.row();row[4]="TT Cup Czech Republic"
+        marker=self.setup_witnesses(rows=[row])
+        event=ra_event();event["tournament"]["name"]="TT Cup"
+        op=Opener(Response(dict(events=[event]),headers()))
+        self.assertEqual(self.run_case(marker,op=op),1)
+        self.assertEqual(op.calls[0].get_header("X-rapidapi-key"),"synthetic")
+        self.assertEqual(r.load(self.root/self.root_ledger)["x"]["score"],[3,0])
+    def test_changed_observation_bytes_hold(self):
+        marker=self.setup_witnesses()
+        path=next((self.root/OBS).glob("apish-*.json"))
+        packet=r.load(path);packet["observed"]=AT.isoformat();path.write_text(json.dumps(packet))
         op=Opener(Response(dict(events=[]),headers()))
-        with patch.object(r,"ash_fetch",return_value=([],990)) as api:
-            r.collect(self.root,self,self.env,snap,lambda:AT,op)
-        self.assertEqual(api.call_count,1)
-        self.assertEqual(len(op.calls),1)
-        self.assertIn("/category/1340/",op.calls[0].full_url)
-        self.assertEqual(op.calls[0].get_header("X-rapidapi-key"),"elite-key")
-        self.assertEqual(r.load(self.root/"elite/official.json")[card[0]],card)
-
-    def test_elite_mov_final_stays_private(self):
-        card=self.elite()
-        snap=self.mov([dict(fixture_id=12,league=card[6],home=card[2],away=card[3],status="finished",
-                            finished_at=(AT-timedelta(minutes=60)).isoformat(),periods=[dict(score="11-8")]*3)])
-        with patch.object(r,"ash_fetch") as api:
-            r.collect(self.root,self,self.env,snap,lambda:AT)
-            api.assert_not_called()
-        outcome=r.load(next((self.root/r.ROOT/"outcomes").glob("*.json")))
-        self.assertEqual(outcome["receipts"][0]["candidate_score"],[3,0])
-        self.assertFalse(outcome["canonical_ready"])
-        self.assertEqual(r.load(self.root/"elite/official.json")[card[0]],card)
-
-    def test_elite_official_settled_after_mov(self):
-        card=self.elite()
-        snap=self.mov()
-        card[7]="final"
-        self.write(Path("elite/official.json"),{card[0]:card})
-        with patch.object(r,"ash_fetch") as api:
-            r.collect(self.root,self,self.env,snap,lambda:AT)
-            api.assert_not_called()
-
-    def test_elite_74_minutes_waits(self):
-        self.elite(74)
-        snap=self.mov()
-        with patch.object(r,"ash_fetch") as api:
-            r.collect(self.root,self,self.env,snap,lambda:AT)
-            api.assert_not_called()
-
-    def test_elite_and_czech_separate_keys(self):
-        self.elite()
-        self.write(Path("leagues/ledger.json"),{"x":dict(self.p,ids=["1","2"],players=["Test One","Test Two"])})
-        snap=self.mov()
-        self.env[LIVE["elite"]]="elite-key"
-        op=Opener(Response(dict(events=[]),headers()))
-        with patch.object(r,"ash_fetch",return_value=([],990)) as api, patch.object(
-                op,"open",side_effect=[TimeoutError(),op.response]) as get:
-            r.collect(self.root,self,self.env,snap,lambda:AT,op)
-        self.assertEqual(api.call_count,1)
-        self.assertEqual(get.call_count,2)
-        self.assertEqual({call.args[0].get_header("X-rapidapi-key") for call in get.call_args_list},{"elite-key","synthetic"})
-    def test_elite_api_candidate_stops_recodex(self):
-        card=self.elite()
-        self.env[LIVE["elite"]]="elite-key"
-        snap=self.mov()
-        event=dict(id=19,start_time=card[1],tournament=dict(name=card[6]),category=dict(name="Poland"),
-                   home_team=dict(id=31,name=card[2]),away_team=dict(id=33,name=card[3]),status="finished",
-                   raw=dict(homeScore=dict(current=3,period1=11,period2=11,period3=11),
-                            awayScore=dict(current=0,period1=5,period2=6,period3=8)))
-        op=Opener(Response(dict(events=[]),headers()))
-        with patch.object(r,"ash_fetch",return_value=([event],985)):
-            r.collect(self.root,self,self.env,snap,lambda:AT,op)
+        with self.assertRaises(ValueError):
+            r.collect(self.root,self,self.env,marker,lambda:AT,op)
         self.assertEqual(op.calls,[])
-        outcome=r.load(next((self.root/r.ROOT/"outcomes").glob("*.json")))
-        self.assertEqual(outcome["receipts"][0]["candidate_events"],["19"])
-        self.assertFalse(outcome["canonical_ready"])
+    def test_real_mov_marker_persisted(self):
+        import ttbt_moviodds as mov
+        self.write(self.root_ledger,{"x":self.p})
+        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on","GITHUB_RUN_ID":"2"}):
+            self.assertEqual(mov.main(self.root,"test",lambda day,key:dict(state="complete",results=[]),lambda:AT),0)
+        marker=r.load(self.root/"mov-covered.json")
+        packet=r.load(next((self.root/OBS).glob("mov-*.json")))
+        self.assertEqual(packet["marker"],marker)
 
-    def test_elite_denial_blocks_only_its_alias_until_reset(self):
-        from urllib.error import HTTPError
-        self.elite()
-        self.env[LIVE["elite"]]="elite-key"
-        snap=self.mov()
-        op=Opener(None)
-        with patch.object(r,"ash_fetch",return_value=([],985)), patch.object(
-                op,"open",side_effect=HTTPError("test",429,"",headers(),None)):
-            r.collect(self.root,self,self.env,snap,lambda:AT,op)
-        self.assertEqual(r.budget(self.root,LIVE["elite"],AT),0)
-        self.assertEqual(r.budget(self.root,LIVE["czech"],AT),50)
-        self.assertEqual(r.budget(self.root,LIVE["elite"],AT+timedelta(seconds=3601)),49)
+if __name__=="__main__":unittest.main()

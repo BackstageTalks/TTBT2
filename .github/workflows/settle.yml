@@ -52,6 +52,7 @@ jobs:
           else
             git add leagues/moviodds.json
           fi
+          if test -d leagues/source-observations-v1; then git add leagues/source-observations-v1; fi
           if ! git diff --cached --quiet; then
             git commit -m "Settle open league picks"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
@@ -104,10 +105,9 @@ jobs:
           TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
           DATA_REPO: ${{ vars.DATA_REPO }}
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
-          ASH_L: ${{ secrets.ASH_L }}
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          # Only Czech/Cup share the preassigned Czech live account; the
+          # other two live slots remain reserved, never borrowed.
           RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
-          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
         run: |
           source scripts/quiet.sh
           timeout 130 python3 ttbt_source_runner.py || echo "::warning::Supplement unavailable" >&3

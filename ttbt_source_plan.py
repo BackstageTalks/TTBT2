@@ -133,7 +133,8 @@ def _plan(picks, receipts, now, include_targets=False):
             continue
         if ash:
             # Only unresolved after both authenticated attempts. Failed auth/transport => hold.
-            if mov and mov[-1][1] == ash[-1][1] == 'unresolved' and mov[-1][0] <= ash[-1][0]:
+            if mov and mov[-1][1] == ash[-1][1] == 'unresolved' and any(
+                    s == 'unresolved' and t <= ash[-1][0] for t,s in mov):
                 add('recodex', start.date().isoformat(), CATEGORIES[league], LIVE[CATEGORY_ROLE[league]], k)
             else:
                 held += 1

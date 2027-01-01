@@ -97,6 +97,7 @@ jobs:
           READ: ${{ inputs.book }}
           ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
           TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
         run: |
           source scripts/quiet.sh
           mkdir capture

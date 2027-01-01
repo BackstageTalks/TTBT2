@@ -192,6 +192,10 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
             return 'API.SH month limit'
         book['used'][month] = book['used'].get(month, 0)+1
         usage.write_text(json.dumps(book))
+        # Real observed timestamps from this existing provider request, not the
+        # run start, a cached file mtime or a later settlement time.
+        stamp = os.environ.get("TTBT_SOURCE_RUNNER_ENABLED") == "on"
+        started = timestamp() if stamp else None
         try:
             events, left = day_list(str(day), key, opener, fresh=day >= today-dt.timedelta(days=1))
         except Stop as error:
@@ -199,12 +203,22 @@ def refresh(state, key, now, opener=None, catalog=LEAGUES, ledger=None):
         if left is not None:
             book['left'], book['left_month'] = left, month
             usage.write_text(json.dumps(book))
+        observed = timestamp() if stamp else None
         rows = []
         for event in events:
             try:
                 rows.append(compact(event))
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
+        # Save only fresh, fully decoded observations from the existing fetch,
+        # before older vanished fixtures are merged into the list. A failed
+        # witness must not interrupt the ordinary offer or result processing.
+        if stamp and day >= today-dt.timedelta(days=1) and len(rows)==len(events):
+            try:
+                from ttbt_source_bindings import record_apish
+                record_apish(state,os.environ.get("GITHUB_RUN_ID"),str(day),started,observed,rows,ledger or {})
+            except (OSError,ValueError,TypeError):
+                print("::warning::TT API.SH observation unavailable")
         # A partial later response must not erase a result already observed.
         previous = state/f'leagues/open-{day}.json.gz'
         empty = not rows
