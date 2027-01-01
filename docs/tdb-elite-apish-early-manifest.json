@@ -1,0 +1,3186 @@
+{
+  "schema": "tdb-elite-apish-early-stage-v1",
+  "snapshot_ref": "afb905c942438fcdf08b88b6bd6c7f272c309e4b",
+  "scope": "TT Elite Series Poland, exact UTC 2026-01-01..2026-06-15 only; source-only, no canonical identity",
+  "source": "api.sh",
+  "enriched_gzip_sha256": "e8e924e698670de22b0e75677be236145e839e5a5defd65107ac8b249c8e4c6d",
+  "sources": [
+    {
+      "day": "2026-01-01",
+      "path": "elite/apish/days/2026-01-01.json.gz",
+      "git_blob": "5f33b14975a4c55f72d8350abd04d756fbab1966",
+      "crc32": 257794644,
+      "raw_rows": 1094,
+      "expected": {
+        "finals": 288,
+        "legalNative": 287,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-02",
+      "path": "elite/apish/days/2026-01-02.json.gz",
+      "git_blob": "06d1152578abf0774596d7c3ab7415b235166bd1",
+      "crc32": 2449258723,
+      "raw_rows": 1144,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-03",
+      "path": "elite/apish/days/2026-01-03.json.gz",
+      "git_blob": "3e82b4ee92a013b97173c464c82d670bca15aa01",
+      "crc32": 1943577385,
+      "raw_rows": 1146,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-04",
+      "path": "elite/apish/days/2026-01-04.json.gz",
+      "git_blob": "66e95c16cd221540aea0c514a99a94c33cb7e61f",
+      "crc32": 3059079606,
+      "raw_rows": 1163,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-05",
+      "path": "elite/apish/days/2026-01-05.json.gz",
+      "git_blob": "5b4d03057ebcdd1701eb9d0ca101edbb53d44301",
+      "crc32": 369162265,
+      "raw_rows": 1114,
+      "expected": {
+        "finals": 306,
+        "legalNative": 306,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-06",
+      "path": "elite/apish/days/2026-01-06.json.gz",
+      "git_blob": "976e0a328be545ef2c495c6e2f676bc601c8d6c6",
+      "crc32": 2488409706,
+      "raw_rows": 1148,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-07",
+      "path": "elite/apish/days/2026-01-07.json.gz",
+      "git_blob": "1ab9ffec8ff96d0fb7d74c712d2af36dbc3577c9",
+      "crc32": 793977065,
+      "raw_rows": 1246,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-08",
+      "path": "elite/apish/days/2026-01-08.json.gz",
+      "git_blob": "e9976c9d3bcc0638dffba44a744ed23230d3cd44",
+      "crc32": 3173688352,
+      "raw_rows": 1221,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-09",
+      "path": "elite/apish/days/2026-01-09.json.gz",
+      "git_blob": "889cf2e9bfb73f37bdd98f2e152974236f97872f",
+      "crc32": 2974009460,
+      "raw_rows": 1191,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-10",
+      "path": "elite/apish/days/2026-01-10.json.gz",
+      "git_blob": "5c94465ec09358fb1a2bcbfacebf114205c8e8a1",
+      "crc32": 2540067458,
+      "raw_rows": 1184,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-11",
+      "path": "elite/apish/days/2026-01-11.json.gz",
+      "git_blob": "2f2434e6a4fc8a61b5f61afcf531b777f88171d8",
+      "crc32": 2412883943,
+      "raw_rows": 1167,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-12",
+      "path": "elite/apish/days/2026-01-12.json.gz",
+      "git_blob": "c7108bc92bddeeb0067bdb14a126c6c357bd3a40",
+      "crc32": 172319023,
+      "raw_rows": 1191,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-13",
+      "path": "elite/apish/days/2026-01-13.json.gz",
+      "git_blob": "a9c1c36862a23530eee88386a8ed38b3b3ba4c50",
+      "crc32": 3291565856,
+      "raw_rows": 1238,
+      "expected": {
+        "finals": 301,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-14",
+      "path": "elite/apish/days/2026-01-14.json.gz",
+      "git_blob": "cb4b325b6cd7a668026394fbe585dbe3977bd0cb",
+      "crc32": 453030041,
+      "raw_rows": 1236,
+      "expected": {
+        "finals": 301,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-15",
+      "path": "elite/apish/days/2026-01-15.json.gz",
+      "git_blob": "c267aac93e03ac95083e36c84aeef89d6a7f68c7",
+      "crc32": 2874362486,
+      "raw_rows": 1259,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-16",
+      "path": "elite/apish/days/2026-01-16.json.gz",
+      "git_blob": "e94cf932c0a557da8f5b3f2e92f00731985e4630",
+      "crc32": 2702139687,
+      "raw_rows": 1215,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-17",
+      "path": "elite/apish/days/2026-01-17.json.gz",
+      "git_blob": "cd400c94d23f9b2c4938d5514c2b38995ecbb6df",
+      "crc32": 1884829313,
+      "raw_rows": 1201,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-18",
+      "path": "elite/apish/days/2026-01-18.json.gz",
+      "git_blob": "d6953f8668b1a7f176e57bf3a5e58985ce07f5e3",
+      "crc32": 2707120051,
+      "raw_rows": 1160,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-19",
+      "path": "elite/apish/days/2026-01-19.json.gz",
+      "git_blob": "afa882183b031b8131872f3d563d8224809a9fe7",
+      "crc32": 1732084588,
+      "raw_rows": 1299,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-20",
+      "path": "elite/apish/days/2026-01-20.json.gz",
+      "git_blob": "0a0b83ca0dc150216cc526da829e8a5622a43361",
+      "crc32": 628584443,
+      "raw_rows": 1249,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-21",
+      "path": "elite/apish/days/2026-01-21.json.gz",
+      "git_blob": "a1e92fe380193d587c8af57dcfd18b30ba114487",
+      "crc32": 2197982453,
+      "raw_rows": 1217,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-22",
+      "path": "elite/apish/days/2026-01-22.json.gz",
+      "git_blob": "c1f0f070465e08da863592419e021c7f687a496d",
+      "crc32": 1735324646,
+      "raw_rows": 1230,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-23",
+      "path": "elite/apish/days/2026-01-23.json.gz",
+      "git_blob": "ac9042a6ee259811bc774423f073369dca7a3d71",
+      "crc32": 1451042411,
+      "raw_rows": 1203,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-24",
+      "path": "elite/apish/days/2026-01-24.json.gz",
+      "git_blob": "637e5c833ea22f39b7dbe9317e1e43a31411d979",
+      "crc32": 224355444,
+      "raw_rows": 1147,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-25",
+      "path": "elite/apish/days/2026-01-25.json.gz",
+      "git_blob": "c2ab1ddc2245b5f9e2b42cb29ed7c80fc6162878",
+      "crc32": 3403693534,
+      "raw_rows": 1157,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-26",
+      "path": "elite/apish/days/2026-01-26.json.gz",
+      "git_blob": "1921852dfb678ef69f7825db9b42b22050919129",
+      "crc32": 798865684,
+      "raw_rows": 1187,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-27",
+      "path": "elite/apish/days/2026-01-27.json.gz",
+      "git_blob": "03bb526f0e30719c1292d5e43e6cee3c73ccd21e",
+      "crc32": 1325457654,
+      "raw_rows": 1287,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-28",
+      "path": "elite/apish/days/2026-01-28.json.gz",
+      "git_blob": "1512e841800e09f91007ae8cdbf5f8780a251afc",
+      "crc32": 2923642290,
+      "raw_rows": 1264,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-29",
+      "path": "elite/apish/days/2026-01-29.json.gz",
+      "git_blob": "4abdaa273d1fa1da4229312a3a277eac7fe4d6a5",
+      "crc32": 1452260319,
+      "raw_rows": 1276,
+      "expected": {
+        "finals": 302,
+        "legalNative": 299,
+        "legalMissingIds": 0,
+        "missingPointsNative": 3,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-30",
+      "path": "elite/apish/days/2026-01-30.json.gz",
+      "git_blob": "9fcb24c86f1a211b6f3893c854f8609be646c1f4",
+      "crc32": 3086784561,
+      "raw_rows": 1250,
+      "expected": {
+        "finals": 302,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-01-31",
+      "path": "elite/apish/days/2026-01-31.json.gz",
+      "git_blob": "7166f9172bad8e548f0a4af424879dccf4df22ae",
+      "crc32": 103710111,
+      "raw_rows": 1190,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-01",
+      "path": "elite/apish/days/2026-02-01.json.gz",
+      "git_blob": "bcfbf278c0e2f1a6b173bf0dab6d5bfe4d881617",
+      "crc32": 2043079239,
+      "raw_rows": 1165,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-02",
+      "path": "elite/apish/days/2026-02-02.json.gz",
+      "git_blob": "013b6bfdeb5691fa2bb07c7ee3ab72cf79bdaf1b",
+      "crc32": 495894866,
+      "raw_rows": 1243,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-03",
+      "path": "elite/apish/days/2026-02-03.json.gz",
+      "git_blob": "84c4f80fa46aa50a7f9ba896044419f7335e2734",
+      "crc32": 4059733539,
+      "raw_rows": 1199,
+      "expected": {
+        "finals": 301,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-04",
+      "path": "elite/apish/days/2026-02-04.json.gz",
+      "git_blob": "2b8b92329d3da54a84aed862ed355aded517c82a",
+      "crc32": 3048504368,
+      "raw_rows": 1197,
+      "expected": {
+        "finals": 302,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-05",
+      "path": "elite/apish/days/2026-02-05.json.gz",
+      "git_blob": "5b49c70d062f977d9e99b22eb7bd682d5590667c",
+      "crc32": 2846850708,
+      "raw_rows": 1247,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-06",
+      "path": "elite/apish/days/2026-02-06.json.gz",
+      "git_blob": "1e8c58cb9e7d0ccf29e4614edc071eb134bbf5b9",
+      "crc32": 2679967625,
+      "raw_rows": 1196,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-07",
+      "path": "elite/apish/days/2026-02-07.json.gz",
+      "git_blob": "111011a9a3f024f7b8bc8ad26c61f6533d813214",
+      "crc32": 3085038915,
+      "raw_rows": 1178,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-08",
+      "path": "elite/apish/days/2026-02-08.json.gz",
+      "git_blob": "5603bb6358fd0d72dbb92f554ea504f113d7532f",
+      "crc32": 2280360552,
+      "raw_rows": 1224,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-09",
+      "path": "elite/apish/days/2026-02-09.json.gz",
+      "git_blob": "41fd48dfaac19d98ba4279966e43ce9fce2f4f7e",
+      "crc32": 664897675,
+      "raw_rows": 1232,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-10",
+      "path": "elite/apish/days/2026-02-10.json.gz",
+      "git_blob": "a50fd7a5e5e6ba2d310b0df8f0e7487ed9084b9a",
+      "crc32": 3458405243,
+      "raw_rows": 1228,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-11",
+      "path": "elite/apish/days/2026-02-11.json.gz",
+      "git_blob": "ee1f717f4cab8e60083cfb593569927d4532ecf9",
+      "crc32": 2543333766,
+      "raw_rows": 1244,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-12",
+      "path": "elite/apish/days/2026-02-12.json.gz",
+      "git_blob": "055dd13f885aedfa41b03d3aa91bc4f24e522051",
+      "crc32": 1828158088,
+      "raw_rows": 1309,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-13",
+      "path": "elite/apish/days/2026-02-13.json.gz",
+      "git_blob": "4fa2e17e89fc8b562070bc5174b06b74cdbe2474",
+      "crc32": 487802106,
+      "raw_rows": 1260,
+      "expected": {
+        "finals": 303,
+        "legalNative": 281,
+        "legalMissingIds": 0,
+        "missingPointsNative": 22,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-14",
+      "path": "elite/apish/days/2026-02-14.json.gz",
+      "git_blob": "dfabd8e8b7d969f09dc955431cfb8372424928f4",
+      "crc32": 735474355,
+      "raw_rows": 1225,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-15",
+      "path": "elite/apish/days/2026-02-15.json.gz",
+      "git_blob": "abbb169a4fcb8e2eb63c26c545a0c797c40da31a",
+      "crc32": 2745345255,
+      "raw_rows": 1228,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-16",
+      "path": "elite/apish/days/2026-02-16.json.gz",
+      "git_blob": "34780876a192852f900718efdd346faabb91d36e",
+      "crc32": 3212126440,
+      "raw_rows": 1217,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-17",
+      "path": "elite/apish/days/2026-02-17.json.gz",
+      "git_blob": "7a5fb92ae2ad90df846cc67c3fd836cb98a1cfee",
+      "crc32": 3181134054,
+      "raw_rows": 1187,
+      "expected": {
+        "finals": 302,
+        "legalNative": 299,
+        "legalMissingIds": 0,
+        "missingPointsNative": 3,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-18",
+      "path": "elite/apish/days/2026-02-18.json.gz",
+      "git_blob": "8fd46e55bf17c75070950f2579116b44765cd311",
+      "crc32": 1482037738,
+      "raw_rows": 1190,
+      "expected": {
+        "finals": 302,
+        "legalNative": 300,
+        "legalMissingIds": 0,
+        "missingPointsNative": 2,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-19",
+      "path": "elite/apish/days/2026-02-19.json.gz",
+      "git_blob": "ae96131363ed0a8ddb8c1229faaa97c299722040",
+      "crc32": 1130124146,
+      "raw_rows": 1248,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-20",
+      "path": "elite/apish/days/2026-02-20.json.gz",
+      "git_blob": "ea1a5661d8bf957f1826d20160c4f879eee6820d",
+      "crc32": 1996553193,
+      "raw_rows": 1195,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-21",
+      "path": "elite/apish/days/2026-02-21.json.gz",
+      "git_blob": "cde9125adeca2a21554cada28cc69784948aa891",
+      "crc32": 3471827427,
+      "raw_rows": 1102,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-22",
+      "path": "elite/apish/days/2026-02-22.json.gz",
+      "git_blob": "68245363715110f9785220afe405bce0ba5eaed1",
+      "crc32": 2401836668,
+      "raw_rows": 1237,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-23",
+      "path": "elite/apish/days/2026-02-23.json.gz",
+      "git_blob": "8ed266696a543f7e54d43846b34c2b2836c8a699",
+      "crc32": 2033402594,
+      "raw_rows": 1267,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-24",
+      "path": "elite/apish/days/2026-02-24.json.gz",
+      "git_blob": "dd56dd630b3f0a0bb1c1639d4e14fdb2b12fdfe0",
+      "crc32": 3802025449,
+      "raw_rows": 1201,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-25",
+      "path": "elite/apish/days/2026-02-25.json.gz",
+      "git_blob": "2aae0f96cf78c2497c6b13f0514f720ed165d49b",
+      "crc32": 575857960,
+      "raw_rows": 1179,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-26",
+      "path": "elite/apish/days/2026-02-26.json.gz",
+      "git_blob": "fcaae2fd830e8c62439962e2ef9467f62eadec09",
+      "crc32": 2340091738,
+      "raw_rows": 1166,
+      "expected": {
+        "finals": 301,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-27",
+      "path": "elite/apish/days/2026-02-27.json.gz",
+      "git_blob": "3e00089c021b3853745e5c9649807d5fefc31ddb",
+      "crc32": 944721538,
+      "raw_rows": 1200,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-02-28",
+      "path": "elite/apish/days/2026-02-28.json.gz",
+      "git_blob": "8a17a741e4d5d2e86b59313c3c94bcafb145b3a5",
+      "crc32": 2334969605,
+      "raw_rows": 1202,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-01",
+      "path": "elite/apish/days/2026-03-01.json.gz",
+      "git_blob": "a4e27f3cedce5d56eff3f1e1fba55973996b6626",
+      "crc32": 1293604357,
+      "raw_rows": 1219,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-02",
+      "path": "elite/apish/days/2026-03-02.json.gz",
+      "git_blob": "1cfbe93f81051c02a24de0b235a10fcb3940046e",
+      "crc32": 2060045877,
+      "raw_rows": 1290,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-03",
+      "path": "elite/apish/days/2026-03-03.json.gz",
+      "git_blob": "31c28c0d66be110ee5fa2e8fef7d25609c1611a2",
+      "crc32": 4231283592,
+      "raw_rows": 1242,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-04",
+      "path": "elite/apish/days/2026-03-04.json.gz",
+      "git_blob": "5de9ebaf3ca3096e40f9872cdf08158966cc227e",
+      "crc32": 3431044862,
+      "raw_rows": 1278,
+      "expected": {
+        "finals": 302,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-05",
+      "path": "elite/apish/days/2026-03-05.json.gz",
+      "git_blob": "ef40aef6b293e2055c77c7d51a0d5d3b84c22182",
+      "crc32": 1496933087,
+      "raw_rows": 1221,
+      "expected": {
+        "finals": 302,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-06",
+      "path": "elite/apish/days/2026-03-06.json.gz",
+      "git_blob": "4eabc57fad04c406551a3269a7ea9860ceb60627",
+      "crc32": 4108628349,
+      "raw_rows": 1183,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-07",
+      "path": "elite/apish/days/2026-03-07.json.gz",
+      "git_blob": "1283a25840ee8320fad8cf602a2d5a16d1dd4eff",
+      "crc32": 1115132854,
+      "raw_rows": 1183,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-08",
+      "path": "elite/apish/days/2026-03-08.json.gz",
+      "git_blob": "3d0959359e5b0d4f69d5c4d9cd54c6100f6fe808",
+      "crc32": 1925910002,
+      "raw_rows": 1242,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-09",
+      "path": "elite/apish/days/2026-03-09.json.gz",
+      "git_blob": "27b39592c1d25a531296e980063514c73d47144a",
+      "crc32": 710834736,
+      "raw_rows": 1298,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-10",
+      "path": "elite/apish/days/2026-03-10.json.gz",
+      "git_blob": "5d5bbb769f780b302bb1577aaf6994457df6e870",
+      "crc32": 4114231063,
+      "raw_rows": 1217,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-11",
+      "path": "elite/apish/days/2026-03-11.json.gz",
+      "git_blob": "f91ddcc0fcd1ae7dc3541bb20a4bc535bc6e6779",
+      "crc32": 2485540466,
+      "raw_rows": 1184,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-12",
+      "path": "elite/apish/days/2026-03-12.json.gz",
+      "git_blob": "ec3464dc7dbc47a2b45159c60feff075b0644555",
+      "crc32": 313015429,
+      "raw_rows": 1234,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-13",
+      "path": "elite/apish/days/2026-03-13.json.gz",
+      "git_blob": "3499526da6f979f62e2791616fb1f95f96054a66",
+      "crc32": 519054085,
+      "raw_rows": 1223,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-14",
+      "path": "elite/apish/days/2026-03-14.json.gz",
+      "git_blob": "3641f6ef39f56c29c79ea6ba73efbfb7c144c65e",
+      "crc32": 32491524,
+      "raw_rows": 1236,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-15",
+      "path": "elite/apish/days/2026-03-15.json.gz",
+      "git_blob": "12b76af686bab0933ad3a4f04d4b391fb28efb1f",
+      "crc32": 4217498428,
+      "raw_rows": 1105,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-16",
+      "path": "elite/apish/days/2026-03-16.json.gz",
+      "git_blob": "c194cd2488d7b69f4fa53837e4596d7941b62320",
+      "crc32": 1960388869,
+      "raw_rows": 1242,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-17",
+      "path": "elite/apish/days/2026-03-17.json.gz",
+      "git_blob": "19cc61e8dd04d2af5368c45ba90ce9dcade018e2",
+      "crc32": 3633332800,
+      "raw_rows": 1181,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-18",
+      "path": "elite/apish/days/2026-03-18.json.gz",
+      "git_blob": "e735238a2a4914eca063b3d7505586c51e7d27a1",
+      "crc32": 157592414,
+      "raw_rows": 1156,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-19",
+      "path": "elite/apish/days/2026-03-19.json.gz",
+      "git_blob": "cbdfa07ebce389c2bb26f4e92e45f99f1dc49398",
+      "crc32": 2444811654,
+      "raw_rows": 1202,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-20",
+      "path": "elite/apish/days/2026-03-20.json.gz",
+      "git_blob": "87a726da3846a9077c7a5b35bcb7b8fe79c622f3",
+      "crc32": 3494418311,
+      "raw_rows": 1195,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-21",
+      "path": "elite/apish/days/2026-03-21.json.gz",
+      "git_blob": "210457bb8449d0829ffb7dd429e2dc2866960566",
+      "crc32": 3379385398,
+      "raw_rows": 1146,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-22",
+      "path": "elite/apish/days/2026-03-22.json.gz",
+      "git_blob": "c58495201c9c3c51b73026417eb2c6fb0abc2d8d",
+      "crc32": 777450521,
+      "raw_rows": 1194,
+      "expected": {
+        "finals": 299,
+        "legalNative": 298,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-23",
+      "path": "elite/apish/days/2026-03-23.json.gz",
+      "git_blob": "bf9bf803aad96b80379fd2e618d9a19d272528c6",
+      "crc32": 2972285042,
+      "raw_rows": 1259,
+      "expected": {
+        "finals": 305,
+        "legalNative": 305,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-24",
+      "path": "elite/apish/days/2026-03-24.json.gz",
+      "git_blob": "f81cac307b7aa8d137a9cc0008b1c84d13a4425e",
+      "crc32": 3808300957,
+      "raw_rows": 1248,
+      "expected": {
+        "finals": 308,
+        "legalNative": 306,
+        "legalMissingIds": 2,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-25",
+      "path": "elite/apish/days/2026-03-25.json.gz",
+      "git_blob": "621e6dd91281e9cd6bfb08d0c4743d776b5b5b8a",
+      "crc32": 1119808638,
+      "raw_rows": 1182,
+      "expected": {
+        "finals": 306,
+        "legalNative": 300,
+        "legalMissingIds": 0,
+        "missingPointsNative": 6,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-26",
+      "path": "elite/apish/days/2026-03-26.json.gz",
+      "git_blob": "df0f20dee2b817aa65b5c1ee0e5298a29da6088d",
+      "crc32": 1555210741,
+      "raw_rows": 1271,
+      "expected": {
+        "finals": 324,
+        "legalNative": 320,
+        "legalMissingIds": 4,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-27",
+      "path": "elite/apish/days/2026-03-27.json.gz",
+      "git_blob": "e366047f0efdff91289dd1427b4162386d89379b",
+      "crc32": 2434817268,
+      "raw_rows": 1243,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-28",
+      "path": "elite/apish/days/2026-03-28.json.gz",
+      "git_blob": "f159954cdbf9cc4bf5131b01e02ce738fb0a4b63",
+      "crc32": 982311299,
+      "raw_rows": 1223,
+      "expected": {
+        "finals": 307,
+        "legalNative": 307,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-29",
+      "path": "elite/apish/days/2026-03-29.json.gz",
+      "git_blob": "09c3148ba50bd00048c1d5aa241dfc27b4767870",
+      "crc32": 2877733680,
+      "raw_rows": 1260,
+      "expected": {
+        "finals": 326,
+        "legalNative": 323,
+        "legalMissingIds": 1,
+        "missingPointsNative": 2,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-30",
+      "path": "elite/apish/days/2026-03-30.json.gz",
+      "git_blob": "7865e04968fefec2894d3fe486cc82f36687be37",
+      "crc32": 3334849405,
+      "raw_rows": 1296,
+      "expected": {
+        "finals": 320,
+        "legalNative": 319,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-03-31",
+      "path": "elite/apish/days/2026-03-31.json.gz",
+      "git_blob": "0d4d08beb893a660814cd1795f7e1bbe29da3861",
+      "crc32": 1087191676,
+      "raw_rows": 1254,
+      "expected": {
+        "finals": 313,
+        "legalNative": 310,
+        "legalMissingIds": 2,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-01",
+      "path": "elite/apish/days/2026-04-01.json.gz",
+      "git_blob": "424990a539ef0108d7f6a9aef9d5c7e31d85b6b7",
+      "crc32": 3978245974,
+      "raw_rows": 1273,
+      "expected": {
+        "finals": 309,
+        "legalNative": 302,
+        "legalMissingIds": 3,
+        "missingPointsNative": 4,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-02",
+      "path": "elite/apish/days/2026-04-02.json.gz",
+      "git_blob": "791d55a9e60f57d6a66cfe418205267a50048cf9",
+      "crc32": 2518025320,
+      "raw_rows": 1272,
+      "expected": {
+        "finals": 317,
+        "legalNative": 317,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-03",
+      "path": "elite/apish/days/2026-04-03.json.gz",
+      "git_blob": "bf9296e73566f4b9c7eff2a40221f2c6bb8aacf1",
+      "crc32": 2954123733,
+      "raw_rows": 1215,
+      "expected": {
+        "finals": 312,
+        "legalNative": 312,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-04",
+      "path": "elite/apish/days/2026-04-04.json.gz",
+      "git_blob": "2f48ea35bfd4cfe867781de8b354d8a7c8548fae",
+      "crc32": 820960763,
+      "raw_rows": 1237,
+      "expected": {
+        "finals": 319,
+        "legalNative": 318,
+        "legalMissingIds": 1,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-05",
+      "path": "elite/apish/days/2026-04-05.json.gz",
+      "git_blob": "c2ac4daf20f4d72c0249b319f16f4fe80b1515d9",
+      "crc32": 3193259611,
+      "raw_rows": 1234,
+      "expected": {
+        "finals": 322,
+        "legalNative": 321,
+        "legalMissingIds": 1,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-06",
+      "path": "elite/apish/days/2026-04-06.json.gz",
+      "git_blob": "79a24d7ba6f01539772470856ea6d97558c7c3b5",
+      "crc32": 693130518,
+      "raw_rows": 1242,
+      "expected": {
+        "finals": 323,
+        "legalNative": 322,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-07",
+      "path": "elite/apish/days/2026-04-07.json.gz",
+      "git_blob": "584c88cd81df6ede29c24ab4c221fd4136203ec8",
+      "crc32": 3941417920,
+      "raw_rows": 1261,
+      "expected": {
+        "finals": 307,
+        "legalNative": 306,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-08",
+      "path": "elite/apish/days/2026-04-08.json.gz",
+      "git_blob": "02031fe3abd5932c33f9624583090ad2b4ba9227",
+      "crc32": 678291463,
+      "raw_rows": 1209,
+      "expected": {
+        "finals": 307,
+        "legalNative": 307,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-09",
+      "path": "elite/apish/days/2026-04-09.json.gz",
+      "git_blob": "52002d1dd7569bc9166d8f2e8700a6e9883b2217",
+      "crc32": 2859863444,
+      "raw_rows": 1065,
+      "expected": {
+        "finals": 310,
+        "legalNative": 310,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-10",
+      "path": "elite/apish/days/2026-04-10.json.gz",
+      "git_blob": "513bd7f03625ec0c4f81889f479a85933b0af083",
+      "crc32": 208467575,
+      "raw_rows": 814,
+      "expected": {
+        "finals": 304,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 2,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-11",
+      "path": "elite/apish/days/2026-04-11.json.gz",
+      "git_blob": "e35421f5fa7f1b9210812b0f030d7298e7fc5dfc",
+      "crc32": 3745263773,
+      "raw_rows": 661,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-12",
+      "path": "elite/apish/days/2026-04-12.json.gz",
+      "git_blob": "d6f6237ad046dcdc3c96a231ced2b3e4d10c43c3",
+      "crc32": 4121829346,
+      "raw_rows": 664,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-13",
+      "path": "elite/apish/days/2026-04-13.json.gz",
+      "git_blob": "c0c6e0274e2c7c167e67fc607b769ec1619677ea",
+      "crc32": 3735334572,
+      "raw_rows": 1122,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-14",
+      "path": "elite/apish/days/2026-04-14.json.gz",
+      "git_blob": "5b868be54873bfb0ede3aba990f821fe8853bfd8",
+      "crc32": 4215671057,
+      "raw_rows": 1284,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-15",
+      "path": "elite/apish/days/2026-04-15.json.gz",
+      "git_blob": "31837c85d3d1068169731749e6c609b66df33226",
+      "crc32": 4078618108,
+      "raw_rows": 1311,
+      "expected": {
+        "finals": 306,
+        "legalNative": 306,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-16",
+      "path": "elite/apish/days/2026-04-16.json.gz",
+      "git_blob": "6cee4d30c7b76aaa42c57671ad74b8c9701e16e3",
+      "crc32": 2907970818,
+      "raw_rows": 1274,
+      "expected": {
+        "finals": 306,
+        "legalNative": 306,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-17",
+      "path": "elite/apish/days/2026-04-17.json.gz",
+      "git_blob": "9714c1a16d33826a85b837a331d73c9621dee040",
+      "crc32": 3431254949,
+      "raw_rows": 1158,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-18",
+      "path": "elite/apish/days/2026-04-18.json.gz",
+      "git_blob": "3465945f4aca5d7c36e30b6d7f10c75f21db5f43",
+      "crc32": 1837200257,
+      "raw_rows": 1180,
+      "expected": {
+        "finals": 303,
+        "legalNative": 301,
+        "legalMissingIds": 0,
+        "missingPointsNative": 2,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-19",
+      "path": "elite/apish/days/2026-04-19.json.gz",
+      "git_blob": "22c92e2a749043a6e0a508332f9f0e8a2b30c947",
+      "crc32": 1640726185,
+      "raw_rows": 1244,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-20",
+      "path": "elite/apish/days/2026-04-20.json.gz",
+      "git_blob": "37bb927360a87b5c6fa957625a86708e03c5699f",
+      "crc32": 754635173,
+      "raw_rows": 1331,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-21",
+      "path": "elite/apish/days/2026-04-21.json.gz",
+      "git_blob": "ef51e512ced435e38a7dff0f633344c479897ff9",
+      "crc32": 2100450570,
+      "raw_rows": 1251,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-22",
+      "path": "elite/apish/days/2026-04-22.json.gz",
+      "git_blob": "1d360c2f1842e557e690c230235232791a402c86",
+      "crc32": 3740134441,
+      "raw_rows": 1205,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-23",
+      "path": "elite/apish/days/2026-04-23.json.gz",
+      "git_blob": "e5b62a0549261b12ed628661d23386c643aa4e37",
+      "crc32": 1030118040,
+      "raw_rows": 1187,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-24",
+      "path": "elite/apish/days/2026-04-24.json.gz",
+      "git_blob": "931a359761e55a4b6054429eb6b4ad778caa1b05",
+      "crc32": 2227186927,
+      "raw_rows": 1171,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-25",
+      "path": "elite/apish/days/2026-04-25.json.gz",
+      "git_blob": "183407702ebe6109c546e52f5365b047318d57ee",
+      "crc32": 536516687,
+      "raw_rows": 1197,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-26",
+      "path": "elite/apish/days/2026-04-26.json.gz",
+      "git_blob": "39aad46edbae2fd238d2c3999beac2f1e5c2cae4",
+      "crc32": 1200715207,
+      "raw_rows": 1224,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-27",
+      "path": "elite/apish/days/2026-04-27.json.gz",
+      "git_blob": "68146c9ce312a4ad046a1c3eb30640c9c49b0933",
+      "crc32": 283573203,
+      "raw_rows": 1233,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-28",
+      "path": "elite/apish/days/2026-04-28.json.gz",
+      "git_blob": "224a8eabe9c8874519d636f6ba41326434c94138",
+      "crc32": 580459182,
+      "raw_rows": 1478,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-29",
+      "path": "elite/apish/days/2026-04-29.json.gz",
+      "git_blob": "e4f0ef62948118cf375c80d469b293e25e483cc6",
+      "crc32": 91549361,
+      "raw_rows": 1405,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-04-30",
+      "path": "elite/apish/days/2026-04-30.json.gz",
+      "git_blob": "74ab82ecb273422ac9279c387d866ea0194762b6",
+      "crc32": 4234152704,
+      "raw_rows": 1402,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-01",
+      "path": "elite/apish/days/2026-05-01.json.gz",
+      "git_blob": "396f0ddc308cfedae145310b94d01c031f3d0315",
+      "crc32": 3020119952,
+      "raw_rows": 1394,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-02",
+      "path": "elite/apish/days/2026-05-02.json.gz",
+      "git_blob": "396cf589320ef39abb9073516774ad7f4860f0cc",
+      "crc32": 754340681,
+      "raw_rows": 1270,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-03",
+      "path": "elite/apish/days/2026-05-03.json.gz",
+      "git_blob": "98cc14c27d9b646c626c1cb70fa78b2e704888d2",
+      "crc32": 3874085472,
+      "raw_rows": 1263,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-04",
+      "path": "elite/apish/days/2026-05-04.json.gz",
+      "git_blob": "bcbfd641183717402abfcc899f76bc21601d71a3",
+      "crc32": 4164268896,
+      "raw_rows": 1306,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-05",
+      "path": "elite/apish/days/2026-05-05.json.gz",
+      "git_blob": "1def34d99bb1bcfafcfef6c13d5a44f1bd0ed63d",
+      "crc32": 678874879,
+      "raw_rows": 1255,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-06",
+      "path": "elite/apish/days/2026-05-06.json.gz",
+      "git_blob": "39d284f2419efd9c02fd86d2d73cacd919d2d84b",
+      "crc32": 3908562731,
+      "raw_rows": 1277,
+      "expected": {
+        "finals": 302,
+        "legalNative": 300,
+        "legalMissingIds": 0,
+        "missingPointsNative": 2,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-07",
+      "path": "elite/apish/days/2026-05-07.json.gz",
+      "git_blob": "ce42977220dec8fe4944a0bbd8f93f4cbfc0bdfc",
+      "crc32": 238841003,
+      "raw_rows": 1229,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-08",
+      "path": "elite/apish/days/2026-05-08.json.gz",
+      "git_blob": "231cf1093568b51dc2e2a70c16bb64c9cc108071",
+      "crc32": 70113096,
+      "raw_rows": 1212,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-09",
+      "path": "elite/apish/days/2026-05-09.json.gz",
+      "git_blob": "72660cc943a40f274589eacf0951fa8afead9d89",
+      "crc32": 3728410901,
+      "raw_rows": 1227,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-10",
+      "path": "elite/apish/days/2026-05-10.json.gz",
+      "git_blob": "4aa6fe7464fdbf7385891eaa60cf42344c9fb31c",
+      "crc32": 4283288411,
+      "raw_rows": 1288,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-11",
+      "path": "elite/apish/days/2026-05-11.json.gz",
+      "git_blob": "959866648c60b99156ab85eb818a7234f61570f9",
+      "crc32": 1212750444,
+      "raw_rows": 1252,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-12",
+      "path": "elite/apish/days/2026-05-12.json.gz",
+      "git_blob": "7c26f9a3ff09f0de59936694e37cb82be315b0fe",
+      "crc32": 451338394,
+      "raw_rows": 1247,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-13",
+      "path": "elite/apish/days/2026-05-13.json.gz",
+      "git_blob": "429d72255e653cbb9f1b6b8865739cec17837e8a",
+      "crc32": 3950392194,
+      "raw_rows": 1236,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-14",
+      "path": "elite/apish/days/2026-05-14.json.gz",
+      "git_blob": "f619c4efc06bd37ce6350a5730026e682d7abc8a",
+      "crc32": 3945425069,
+      "raw_rows": 1185,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-15",
+      "path": "elite/apish/days/2026-05-15.json.gz",
+      "git_blob": "8a09463c5fdb24a10189b991767f2ea09f535e9a",
+      "crc32": 2783684533,
+      "raw_rows": 1251,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-16",
+      "path": "elite/apish/days/2026-05-16.json.gz",
+      "git_blob": "84eb613b02d57e29a1d9ead46e3f9bf39da91ce9",
+      "crc32": 2197150662,
+      "raw_rows": 1239,
+      "expected": {
+        "finals": 303,
+        "legalNative": 300,
+        "legalMissingIds": 0,
+        "missingPointsNative": 3,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-17",
+      "path": "elite/apish/days/2026-05-17.json.gz",
+      "git_blob": "3799dcdb2c5f242fc75a085bd3ae49ff753cb90f",
+      "crc32": 3532322400,
+      "raw_rows": 1251,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-18",
+      "path": "elite/apish/days/2026-05-18.json.gz",
+      "git_blob": "6a265de9620b3f2e79ece61c6c64df66bfa10f07",
+      "crc32": 2533033073,
+      "raw_rows": 1264,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-19",
+      "path": "elite/apish/days/2026-05-19.json.gz",
+      "git_blob": "59477b1687ca3ae05a3830963f8b3a264620a0e4",
+      "crc32": 455008538,
+      "raw_rows": 1292,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-20",
+      "path": "elite/apish/days/2026-05-20.json.gz",
+      "git_blob": "f19246673bbd8ff4339e13256bcd0ce5f18a0cf7",
+      "crc32": 3932376154,
+      "raw_rows": 1299,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-21",
+      "path": "elite/apish/days/2026-05-21.json.gz",
+      "git_blob": "97f1aa7f0e8f7de0dc9beec62fd1d7d1a0978352",
+      "crc32": 2973694074,
+      "raw_rows": 1291,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-22",
+      "path": "elite/apish/days/2026-05-22.json.gz",
+      "git_blob": "8e772ca573ad476be27446027da2171d4e464607",
+      "crc32": 692496469,
+      "raw_rows": 1271,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-23",
+      "path": "elite/apish/days/2026-05-23.json.gz",
+      "git_blob": "edb6fa266409d23bfff0e2c3ca46ad02d0e5a593",
+      "crc32": 1643973685,
+      "raw_rows": 1258,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-24",
+      "path": "elite/apish/days/2026-05-24.json.gz",
+      "git_blob": "bca5e92daab324b2c8b8453e0191bd6814bba96e",
+      "crc32": 253895218,
+      "raw_rows": 1205,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-25",
+      "path": "elite/apish/days/2026-05-25.json.gz",
+      "git_blob": "e8b2b7b7b1ff543f4a90bbb8736f5ab691a8d8e7",
+      "crc32": 1159496635,
+      "raw_rows": 1233,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-26",
+      "path": "elite/apish/days/2026-05-26.json.gz",
+      "git_blob": "17d93b528e17d0ffc5a6feb98ef09c13062e5961",
+      "crc32": 2922118980,
+      "raw_rows": 1187,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-27",
+      "path": "elite/apish/days/2026-05-27.json.gz",
+      "git_blob": "c51566ee32ae7bdce7eb7822b969d7ce757a42f8",
+      "crc32": 1708192787,
+      "raw_rows": 1237,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-28",
+      "path": "elite/apish/days/2026-05-28.json.gz",
+      "git_blob": "c556446c21098e1ece2bb7c1670938dce4294cc8",
+      "crc32": 1605192412,
+      "raw_rows": 1234,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-29",
+      "path": "elite/apish/days/2026-05-29.json.gz",
+      "git_blob": "152b53cd9ad1479911b014f1e6bc58a4f7e2e477",
+      "crc32": 1714845035,
+      "raw_rows": 1220,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-30",
+      "path": "elite/apish/days/2026-05-30.json.gz",
+      "git_blob": "abac948a6e9f41d5952d8117d2d26a131b887a7a",
+      "crc32": 1416111237,
+      "raw_rows": 1225,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-05-31",
+      "path": "elite/apish/days/2026-05-31.json.gz",
+      "git_blob": "1f33aef84dd5e5bb10b6a12fbc1b5f1a9cc73ae0",
+      "crc32": 2119750236,
+      "raw_rows": 1202,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-01",
+      "path": "elite/apish/days/2026-06-01.json.gz",
+      "git_blob": "dd5d9e636b6a69050e78165197e537441947ca2e",
+      "crc32": 411155492,
+      "raw_rows": 1277,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-02",
+      "path": "elite/apish/days/2026-06-02.json.gz",
+      "git_blob": "ad02440ff3e4909749434363b94cd02ebf171c90",
+      "crc32": 2157918988,
+      "raw_rows": 1296,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-03",
+      "path": "elite/apish/days/2026-06-03.json.gz",
+      "git_blob": "593c47bf584b74151b4d90c1860b1bb08ff945f9",
+      "crc32": 2009817018,
+      "raw_rows": 1257,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-04",
+      "path": "elite/apish/days/2026-06-04.json.gz",
+      "git_blob": "ecd02b7478a4832ce7c82a84c72288b9f558939c",
+      "crc32": 3539879667,
+      "raw_rows": 1247,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-05",
+      "path": "elite/apish/days/2026-06-05.json.gz",
+      "git_blob": "a73a7d258e4f27f2bef99368c3709aa5a98aad95",
+      "crc32": 1476244045,
+      "raw_rows": 1204,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-06",
+      "path": "elite/apish/days/2026-06-06.json.gz",
+      "git_blob": "e5c70b3d27ac02f25af0aff7f1204cd1e7e0fd91",
+      "crc32": 300524102,
+      "raw_rows": 1207,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-07",
+      "path": "elite/apish/days/2026-06-07.json.gz",
+      "git_blob": "398e6c77b6b75d92d7b8e9db2adbff820826b755",
+      "crc32": 4276309280,
+      "raw_rows": 1219,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-08",
+      "path": "elite/apish/days/2026-06-08.json.gz",
+      "git_blob": "82f9866b066486797e834d9160882bc09464defe",
+      "crc32": 2479003232,
+      "raw_rows": 1235,
+      "expected": {
+        "finals": 298,
+        "legalNative": 297,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-09",
+      "path": "elite/apish/days/2026-06-09.json.gz",
+      "git_blob": "6b12f07faae5cc12677ef0350a25a3345858c719",
+      "crc32": 683886432,
+      "raw_rows": 1312,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-10",
+      "path": "elite/apish/days/2026-06-10.json.gz",
+      "git_blob": "0d257ce61e6256238368910abcd3322a470865eb",
+      "crc32": 3762353980,
+      "raw_rows": 1196,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-11",
+      "path": "elite/apish/days/2026-06-11.json.gz",
+      "git_blob": "3552098bda8de68b4436ee25a017501d34b1f19e",
+      "crc32": 1827242881,
+      "raw_rows": 1264,
+      "expected": {
+        "finals": 302,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-12",
+      "path": "elite/apish/days/2026-06-12.json.gz",
+      "git_blob": "b251fcd6cb0070c170649ffcdc2c0d1ba3c0a52f",
+      "crc32": 3590434863,
+      "raw_rows": 1216,
+      "expected": {
+        "finals": 303,
+        "legalNative": 300,
+        "legalMissingIds": 0,
+        "missingPointsNative": 3,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-13",
+      "path": "elite/apish/days/2026-06-13.json.gz",
+      "git_blob": "2684e26fb92d7fede9ecbd5b38ac6768f6da8604",
+      "crc32": 1039231916,
+      "raw_rows": 1181,
+      "expected": {
+        "finals": 303,
+        "legalNative": 302,
+        "legalMissingIds": 0,
+        "missingPointsNative": 1,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-14",
+      "path": "elite/apish/days/2026-06-14.json.gz",
+      "git_blob": "294d35fd2ecdc32ebee54e845c08badbcbf3639a",
+      "crc32": 587758873,
+      "raw_rows": 926,
+      "expected": {
+        "finals": 303,
+        "legalNative": 303,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    },
+    {
+      "day": "2026-06-15",
+      "path": "elite/apish/days/2026-06-15.json.gz",
+      "git_blob": "6e6149d89bba5c4826bb7bd47437996b9b252152",
+      "crc32": 2825064825,
+      "raw_rows": 1215,
+      "expected": {
+        "finals": 309,
+        "legalNative": 309,
+        "legalMissingIds": 0,
+        "missingPointsNative": 0,
+        "missingBoth": 0,
+        "strictExactOfficial": 0,
+        "officialPointConflict": 0,
+        "unresolved": 0,
+        "ambiguous": 0,
+        "conflicts": 0
+      }
+    }
+  ],
+  "expected": {
+    "source_days": 166,
+    "finals": 50419,
+    "eligible": 50331,
+    "legal_missing_ids_held": 14,
+    "native_missing_points_held": 74,
+    "missing_both_held": 0,
+    "duplicate_native_ids": 0,
+    "canonical_ready": 0
+  },
+  "late_scope_hold": {
+    "days": 18,
+    "finals": 5495,
+    "legal_native": 5090,
+    "legal_missing_ids": 314,
+    "native_missing_points": 90,
+    "missing_both": 1,
+    "already_held_exact": 40,
+    "ambiguous": 4,
+    "unresolved": 5451
+  },
+  "provider_calls": 0,
+  "canonical_write": false
+}
