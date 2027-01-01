@@ -106,10 +106,10 @@ def collect(root,writer,days,alias,key,p,run,max_calls,clock=h.now,fetch=transpo
         leaf,claim=ledger.reserve(league,day,page)
         data,raw,hd=fetch(league,day,page,credential)
         left=ledger.observe(leaf,claim,hd,raw)
-        # Existing collector must not issue one more request when monthly cap hits zero.
-        return data,raw,min(left,ledger.monthly)
+        # Existing collector must not issue one more request when shared gateway cap hits zero.
+        return data,raw,min(left,ledger.gateway)
     for day in days:
-        allowed=min(max_calls-total["attempted"],ledger.remaining,ledger.monthly)
+        allowed=min(max_calls-total["attempted"],ledger.remaining,ledger.gateway)
         if allowed<=0: return dict(total),"verified_budget_exhausted"
         # One explicitly selected alias; reuse immutable page archive, legal scoring,
         # exact pagination arithmetic/hasMore and native duplicate quarantine.
