@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: ttbt-fortuna-daily
   cancel-in-progress: false
@@ -72,8 +73,20 @@ jobs:
             git commit -m "Refresh verified TT results"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
           fi
+          bash ../scripts/verify-state.sh
+          if test -f ../tt-conflict; then
+            echo "::warning::Official score disagrees with a stored result. Both receipts retained." >&3
+          fi
           test ! -f ../tt-overdue
       - if: failure()
         run: |
           source scripts/quiet.sh
           echo "::error::TT score refresh failed or results overdue"
+
+      - name: Check missing Fortuna clock after settlement
+        if: success() && github.run_attempt == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_clock.py || echo "::warning::Missing Fortuna clock could not be checked" >&3

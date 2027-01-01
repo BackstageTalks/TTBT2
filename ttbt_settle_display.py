@@ -208,8 +208,9 @@ def refresh(root):
     render(root,root/'TTBT.html',now,only_if_changed=True)
     # Also with the feed off: a kept result still decides the board and the check costs no request.
     if api.conflicts(elite,updated,now):
-        print('The website contradicts a stored result')
-        (root.parent/'tt-overdue').touch()
+        # A recorded discrepancy is distinct from a missing result. Preserve
+        # both receipts and the published settlement. Alert after readback.
+        (root.parent/'tt-conflict').touch()
     late=blocked and any(now-parse_time(cards[u][1])>timedelta(hours=3) for u in issued_targets)
     if late:
         # The marker fails the run after the save step, so results found in this run are not lost.
