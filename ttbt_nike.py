@@ -1,5 +1,6 @@
 """Pair Pulse Niké SK TT Elite prices with already frozen independent Elo forecasts."""
 from collections import Counter
+from pathlib import Path
 from datetime import timedelta
 import re
 from ttbt import parse_time, player, Metrics
@@ -82,6 +83,15 @@ def pair(receipt,cards,predictions,now,review=False,validate=validate,scope=None
         board[key]=dict(**q,ids=p["ids"],players=p["players"],reversed=rev,ordered_odds=odds,
                         probability_a=a,market_a=odds[1]/sum(odds),forecast_time=p["issued"],
                         selection=p["players"][side],selection_odds=odds[side],candidate=pick)
+    try:
+        from ttbt_quote_gaps import trace
+        trace(coverage_root, book, receipt["body"]["events"], seen, cards, fixtures, linked, scope, board)
+    except Exception:
+        try:
+            if Path('capture').is_dir():
+                Path('capture/quote-trace-failed').touch()
+        except OSError:
+            pass
     try:
         from ttbt_counts import observe
         observe(book, receipt["body"]["events"], seen, cards, fixtures, linked, scope,
