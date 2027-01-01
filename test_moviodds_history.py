@@ -50,12 +50,15 @@ class Run(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.state=Path(t.name)
     def test_shared_budget(self):
-        M.write(self.state/M.USAGE,dict(month="2027-01",calls=8))
+        M.write(self.state/M.USAGE,dict(month="2027-01",calls=8,checked="2027-01-01T08:30:00Z",waiting=3,settled=2,failed=False))
         r=M.reserve(self.state,3,NOW,NOW,"1")
         self.assertEqual(r["calls_after"],10)
-        self.assertEqual(M.read(self.state/M.USAGE)["calls"],10)
+        self.assertEqual(M.read(self.state/M.USAGE),dict(month="2027-01",calls=10,checked="2027-01-01T08:30:00Z",waiting=3,settled=2,failed=False))
         with self.assertRaises(ValueError):
             M.reserve(self.state,3,NOW,NOW,"2")
+    def test_no_fabricated_live_status(self):
+        M.reserve(self.state,0,NOW,NOW,"1")
+        self.assertEqual(M.read(self.state/M.USAGE),dict(month="2027-01",calls=2))
     def test_reject_stale_and_caps(self):
         for used,checked,now in ((4499,NOW,NOW),(0,NOW-dt.timedelta(minutes=11),NOW),
                                 (0,NOW.replace(day=31,hour=23,minute=59),NOW.replace(day=31,hour=23,minute=59))):
