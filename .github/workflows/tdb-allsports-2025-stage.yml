@@ -1,0 +1,92 @@
+name: TDB AllSports 2025 already-held source staging
+on:
+  workflow_dispatch:
+    inputs:
+      perform:
+        required: true
+        default: false
+        type: boolean
+      approved_main_sha:
+        required: true
+        type: string
+      owner_approval:
+        required: true
+        type: string
+        description: OWNER_APPROVED_TDB_ALLSPORTS_2025_SOURCE_STAGE
+      inputs_sha256:
+        required: false
+        type: string
+        description: Exact inputs_sha256 from a reviewed dry run (required to stage)
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-allsports-history
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_ALLSPORTS_2025_STAGE_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_TDB_ALLSPORTS_2025_SOURCE_STAGE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_ALLSPORTS_2025_STAGE_ENABLED: ${{ vars.TTBT_ALLSPORTS_2025_STAGE_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      APPROVED_INPUTS_SHA256: ${{ inputs.inputs_sha256 }}
+      PERFORM: ${{ inputs.perform }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate exact owner SHA and mode
+        run: |
+          source scripts/quiet.sh
+          set -eu -o pipefail
+          [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" && "$GITHUB_SHA" == "$APPROVED_MAIN_SHA" ]]
+          [[ "$PERFORM" == true || "$PERFORM" == false ]]
+          if [[ "$PERFORM" == true ]]; then
+            [[ "$APPROVED_INPUTS_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          fi
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Reconcile held data; aggregate dry report or approved private stage
+        run: |
+          source scripts/quiet.sh
+          set -eu -o pipefail
+          if [[ "$PERFORM" == true ]]; then
+            python3 ttbt_stage_allsports_2025.py --perform
+          else
+            python3 ttbt_stage_allsports_2025.py
+          fi
+      - name: Persist exact two private research files once; verify remote state
+        if: inputs.perform
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        working-directory: state
+        run: |
+          source ../scripts/quiet.sh
+          set -eu -o pipefail
+          folder=research/tdb-allsports-2025-selective/v1
+          base=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
+          git add -- "$folder/matches.json.gz" "$folder/manifest.json"
+          expected=$(printf '%s\n%s' "$folder/manifest.json" "$folder/matches.json.gz")
+          actual=$(git diff --cached --name-only)
+          [[ -z "$actual" || "$actual" == "$expected" ]]
+          sha_data=$(sha256sum "$folder/matches.json.gz" | cut -d' ' -f1)
+          sha_manifest=$(sha256sum "$folder/manifest.json" | cut -d' ' -f1)
+          if [[ -n "$actual" ]]; then
+            git commit -m "Archive selective validated 2025 AllSports source facts"
+            bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          fi
+          head=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          [[ "$(git show "FETCH_HEAD:$folder/matches.json.gz" | sha256sum | cut -d' ' -f1)" == "$sha_data" ]]
+          [[ "$(git show "FETCH_HEAD:$folder/manifest.json" | sha256sum | cut -d' ' -f1)" == "$sha_manifest" ]]
