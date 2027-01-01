@@ -166,6 +166,31 @@ def unresolved(ledger, covered, observed):
     return picks,receipts
 
 
+def valid_mov_proof(mov,uid,p,before):
+    """Only a stamped exact v2 completed day-coverage witness can open a chain."""
+    try:
+        from ttbt_moviodds import dates
+        if not (isinstance(mov,dict) and mov.get("schema")==2
+                and mov.get("id")==uid and mov.get("league")==p["league"]
+                and mov.get("source")=="mov" and mov.get("status")=="unresolved"
+                and mov.get("target_sha256")==target_proof(uid,p)
+                and mov.get("target_start")==utc(p["start"]).isoformat()
+                and isinstance(mov.get("run"),str) and re.fullmatch(r"[1-9][0-9]{0,20}",mov["run"])
+                and isinstance(mov.get("mov_snapshot_sha256"),str)
+                and re.fullmatch(r"[a-f0-9]{64}",mov["mov_snapshot_sha256"])):
+            return False
+        days=mov.get("complete_days")
+        if (not isinstance(days,list) or not 1<=len(days)<=2 or len(set(days))!=len(days)
+                or not all(isinstance(d,str) and dt.date.fromisoformat(d).isoformat()==d for d in days)):
+            return False
+        started,observed=utc(mov["started"]),utc(mov["observed"])
+        return (utc(p["start"])+dt.timedelta(minutes=15)<=started<=observed<=before
+                and observed-started<=dt.timedelta(minutes=30)
+                and dates(p,started)<=set(days))
+    except (Stop,ValueError,TypeError,KeyError,AttributeError):
+        return False
+
+
 def historic_receipts(root,picks,at):
     """Exact immutable prior source attempts; unknown outcome is not permission to retry."""
     targets={p["id"]:p for p in picks};result=[]
@@ -184,21 +209,20 @@ def historic_receipts(root,picks,at):
         for uid in current:
             p=targets[uid];proof=target_proof(uid,p)
             matches=[r for r in saved.get("receipts",[]) if r.get("id")==uid]
-            if (exact and claim.get("target_proofs",{}).get(uid)==proof and len(matches)==1
+            mov=claim.get("mov_proofs",{}).get(uid)
+            if (exact and claim.get("schema")=="tt-orchestration-claim-v2"
+                    and isinstance(claim.get("run"),str) and re.fullmatch(r"[1-9][0-9]{0,20}",claim["run"])
+                    and claim.get("target_proofs",{}).get(uid)==proof and len(matches)==1
                     and matches[0].get("target_sha256")==proof and matches[0].get("source")==source
                     and matches[0].get("league")==p["league"]
-                    and observed<=utc(matches[0]["observed"])<=at):
-                result.append(matches[0])
-                # The earlier, authenticated MOV observation travels with the
-                # exact claim, even when today's complete MOV read is newer.
-                mov=claim.get("mov_proofs",{}).get(uid)
-                if (isinstance(mov,dict) and mov.get("id")==uid and mov.get("target_sha256")==proof
-                        and mov.get("league")==p["league"] and mov.get("source")=="mov"
-                        and mov.get("status")=="unresolved" and utc(mov["observed"])<=observed):
-                    result.append(mov)
-                else:
-                    result.append(dict(id=uid,league=p["league"],source=source,status="pending",observed=observed.isoformat()))
+                    and observed<=utc(matches[0]["observed"])<=at
+                    and valid_mov_proof(mov,uid,p,observed)
+                    and (source!="apish" or (mov["run"]==claim["run"]
+                         and observed-utc(mov["observed"])<=dt.timedelta(minutes=30)))):
+                result.extend((matches[0],mov))
             else:
+                # An incomplete/unstamped witness must never be replaced with
+                # today's newer observation; that would falsify source order.
                 result.append(dict(id=uid,league=p["league"],source=source,status="pending",observed=observed.isoformat()))
     # MOV finals are private candidates, not canonical settlements. Keep a
     # matching historical final on hold, rather than buying another result.
@@ -286,8 +310,10 @@ def collect(root,writer,env,covered,clock=now,opener=None):
             dict(source="mov",status="complete",canonical_ready=False,receipts=finals,mov_snapshot_sha256=digest(covered)))
     picks,receipts=unresolved(ledger,ids,observed)
     if not picks:return
-    mov_proofs={r["id"]:dict(r,mov_snapshot_sha256=digest(covered),run=covered["run"],
-                complete_days=covered["days"]) for r in receipts}
+    mov_proofs={r["id"]:dict(r,schema=2,mov_snapshot_sha256=digest(covered),run=covered["run"],
+                complete_days=covered["days"],started=started.isoformat(),
+                target_start=utc(next(p["start"] for p in picks if p["id"]==r["id"])).isoformat()) for r in receipts}
+    require(all(valid_mov_proof(mov_proofs[p["id"]],p["id"],p,at) for p in picks),"mov_stamp_invalid")
     receipts=list(mov_proofs.values())
     receipts.extend(historic_receipts(root,picks,at))
     blocked=set()
@@ -304,15 +330,15 @@ def collect(root,writer,env,covered,clock=now,opener=None):
             # A newer MOV observation must not erase the earlier immutable attempt.
             prior_mov={}
             for uid in a["targets"]:
-                candidates=[r for r in receipts if r.get("id")==uid and r.get("source")=="mov"
-                    and r.get("status")=="unresolved" and r.get("target_sha256")==mov_proofs[uid]["target_sha256"]]
+                p=next(p for p in picks if p["id"]==uid)
+                candidates=[r for r in receipts if valid_mov_proof(r,uid,p,at)]
                 if source=="recodex":
                     ash_at=min(utc(r["observed"]) for r in receipts if r.get("id")==uid and r.get("source")=="apish" and r.get("status")=="unresolved")
                     candidates=[r for r in candidates if utc(r["observed"])<=ash_at]
                 require(bool(candidates),"missing_prior_mov_proof")
                 chosen=min(candidates,key=lambda r:utc(r["observed"]))
-                prior_mov[uid]=chosen if "mov_snapshot_sha256" in chosen else mov_proofs[uid]
-            claim=dict(a,alias=alias,reserved=at.isoformat(),schema="tt-orchestration-claim-v2",
+                prior_mov[uid]=chosen
+            claim=dict(a,alias=alias,run=env["GITHUB_RUN_ID"],reserved=at.isoformat(),schema="tt-orchestration-claim-v2",
                 target_proofs={uid:mov_proofs[uid]["target_sha256"] for uid in a["targets"]},mov_proofs=prior_mov)
             writer.write(ROOT/"claims"/name,claim)
             try:

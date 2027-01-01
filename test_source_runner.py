@@ -70,6 +70,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(rec["mov_proofs"]["x"]["observed"],AT.isoformat())
         self.assertEqual(rec["mov_proofs"]["x"]["run"],"1")
         self.assertEqual(rec["target_proofs"]["x"],r.target_proof("x",self.p))
+    def test_unstamped_older_mov_cannot_authorize_recodex(self):
+        day=lambda hm:datetime.fromisoformat("2027-01-01T"+hm+":00+00:00")
+        current=day("11:55")
+        self.p["start"]=day("09:30").isoformat()
+        self.write(Path("leagues/ledger.json"),{"x":self.p})
+        proof=r.target_proof("x",self.p)
+        old_mov=dict(id="x",league="czech",source="mov",status="unresolved",
+                     observed=day("11:00").isoformat(),target_sha256=proof)
+        claim=dict(schema="tt-orchestration-claim-v2",run="1",source="apish",alias="ASH_L",
+                   reserved=day("11:17").isoformat(),targets=["x"],target_proofs={"x":proof},
+                   mov_proofs={"x":old_mov})
+        receipt=dict(id="x",league="czech",source="apish",status="unresolved",
+                     observed=day("11:18").isoformat(),target_sha256=proof)
+        self.write(r.ROOT/"claims"/"unstamped.json",claim)
+        self.write(r.ROOT/"outcomes"/"unstamped.json",
+                   dict(status="complete",claim_sha256=r.digest(claim),receipts=[receipt]))
+        self.env["GITHUB_RUN_ID"]="2"
+        op=Opener(Response(dict(events=[]),headers()))
+        with patch.object(r,"ash_fetch") as ash:
+            r.collect(self.root,self,self.env,self.marker(observed=current),lambda:current,op)
+            ash.assert_not_called()
+        self.assertEqual(op.calls,[])
+        current_pick=dict(self.p,id="x",league="czech")
+        self.assertEqual(r.historic_receipts(self.root,[current_pick],current)[0]["status"],"pending")
+
+    def test_mov_stamp_requires_run_digest_days_start_and_identity(self):
+        p=dict(self.p,id="x",league="czech")
+        good=dict(schema=2,id="x",league="czech",source="mov",status="unresolved",
+                  observed=AT.isoformat(),started=AT.isoformat(),target_start=self.p["start"],
+                  target_sha256=r.target_proof("x",p),run="1",mov_snapshot_sha256="a"*64,complete_days=[DAY])
+        self.assertTrue(r.valid_mov_proof(good,"x",p,AT))
+        for field in ("run","mov_snapshot_sha256","complete_days","started","target_start","target_sha256","schema"):
+            bad=dict(good);bad.pop(field)
+            self.assertFalse(r.valid_mov_proof(bad,"x",p,AT),field)
+        for changes in (dict(run="invalid"),dict(mov_snapshot_sha256="x"*64),
+                        dict(complete_days=["2026-12-31"]),dict(target_start=(AT-timedelta(minutes=91)).isoformat()),
+                        dict(started=(AT+timedelta(seconds=1)).isoformat())):
+            self.assertFalse(r.valid_mov_proof(dict(good,**changes),"x",p,AT))
     def test_missing_outcome_holds_without_repeat(self):
         self.env.pop(LIVE["czech"])
         self.assertEqual(self.run_case(),(1,0))
