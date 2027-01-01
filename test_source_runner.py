@@ -79,3 +79,103 @@ class Tests(unittest.TestCase):
                    quota=dict(gateway_left=0,gateway_reset=AT.timestamp()+500)))
         self.assertEqual(r.budget(self.root,LIVE["elite"],AT),0)
         self.assertEqual(r.budget(self.root,LIVE["elite"],AT+timedelta(seconds=501)),50)
+    def elite(self,minutes=90):
+        from ttbt_settle_display import NAME,SOURCE
+        uid="official-elite:7:1"
+        start=(AT-timedelta(minutes=minutes)).isoformat()
+        card=[uid,start,"Adam Alfa","Boris Beta",None,None,"TT Elite Series","scheduled","a","b",start,SOURCE+"7"]
+        self.write(Path("elite/official.json"),{uid:card})
+        p=dict(start=start,ids=["a","b"],players=card[2:4],source=card[11],issued=(AT-timedelta(hours=5)).isoformat())
+        self.write(Path("elite")/NAME/"daily150.json",[dict(picks={uid:p})])
+        self.write(Path("elite")/NAME/"winners.json",{uid:p})
+        self.write(Path("elite/independent/test.json"),{uid:p})
+        return card
+
+    def mov(self,rows=()):
+        import ttbt_moviodds as mov
+        with patch.dict("os.environ",{"RUNNER_TEMP":str(self.root),"TTBT_SOURCE_RUNNER_ENABLED":"on"}):
+            self.assertEqual(mov.main(self.root,"test",lambda day,key:dict(state="complete",results=rows),lambda:AT),0)
+        return r.load(self.root/"mov-covered.json")
+
+    def test_elite_only_deduplicates_and_routes_poland(self):
+        card=self.elite()
+        snap=self.mov()
+        self.assertEqual(list(snap["elite"]),[card[0]])
+        self.env[LIVE["elite"]]="elite-key"
+        op=Opener(Response(dict(events=[]),headers()))
+        with patch.object(r,"ash_fetch",return_value=([],990)) as api:
+            r.collect(self.root,self,self.env,snap,lambda:AT,op)
+        self.assertEqual(api.call_count,1)
+        self.assertEqual(len(op.calls),1)
+        self.assertIn("/category/1340/",op.calls[0].full_url)
+        self.assertEqual(op.calls[0].get_header("X-rapidapi-key"),"elite-key")
+        self.assertEqual(r.load(self.root/"elite/official.json")[card[0]],card)
+
+    def test_elite_mov_final_stays_private(self):
+        card=self.elite()
+        snap=self.mov([dict(fixture_id=12,league=card[6],home=card[2],away=card[3],status="finished",
+                            finished_at=(AT-timedelta(minutes=60)).isoformat(),periods=[dict(score="11-8")]*3)])
+        with patch.object(r,"ash_fetch") as api:
+            r.collect(self.root,self,self.env,snap,lambda:AT)
+            api.assert_not_called()
+        outcome=r.load(next((self.root/r.ROOT/"outcomes").glob("*.json")))
+        self.assertEqual(outcome["receipts"][0]["candidate_score"],[3,0])
+        self.assertFalse(outcome["canonical_ready"])
+        self.assertEqual(r.load(self.root/"elite/official.json")[card[0]],card)
+
+    def test_elite_official_settled_after_mov(self):
+        card=self.elite()
+        snap=self.mov()
+        card[7]="final"
+        self.write(Path("elite/official.json"),{card[0]:card})
+        with patch.object(r,"ash_fetch") as api:
+            r.collect(self.root,self,self.env,snap,lambda:AT)
+            api.assert_not_called()
+
+    def test_elite_74_minutes_waits(self):
+        self.elite(74)
+        snap=self.mov()
+        with patch.object(r,"ash_fetch") as api:
+            r.collect(self.root,self,self.env,snap,lambda:AT)
+            api.assert_not_called()
+
+    def test_elite_and_czech_separate_keys(self):
+        self.elite()
+        self.write(Path("leagues/ledger.json"),{"x":dict(self.p,ids=["1","2"],players=["Test One","Test Two"])})
+        snap=self.mov()
+        self.env[LIVE["elite"]]="elite-key"
+        op=Opener(Response(dict(events=[]),headers()))
+        with patch.object(r,"ash_fetch",return_value=([],990)) as api, patch.object(
+                op,"open",side_effect=[TimeoutError(),op.response]) as get:
+            r.collect(self.root,self,self.env,snap,lambda:AT,op)
+        self.assertEqual(api.call_count,1)
+        self.assertEqual(get.call_count,2)
+        self.assertEqual({call.args[0].get_header("X-rapidapi-key") for call in get.call_args_list},{"elite-key","synthetic"})
+    def test_elite_api_candidate_stops_recodex(self):
+        card=self.elite()
+        self.env[LIVE["elite"]]="elite-key"
+        snap=self.mov()
+        event=dict(id=19,start_time=card[1],tournament=dict(name=card[6]),category=dict(name="Poland"),
+                   home_team=dict(id=31,name=card[2]),away_team=dict(id=33,name=card[3]),status="finished",
+                   raw=dict(homeScore=dict(current=3,period1=11,period2=11,period3=11),
+                            awayScore=dict(current=0,period1=5,period2=6,period3=8)))
+        op=Opener(Response(dict(events=[]),headers()))
+        with patch.object(r,"ash_fetch",return_value=([event],985)):
+            r.collect(self.root,self,self.env,snap,lambda:AT,op)
+        self.assertEqual(op.calls,[])
+        outcome=r.load(next((self.root/r.ROOT/"outcomes").glob("*.json")))
+        self.assertEqual(outcome["receipts"][0]["candidate_events"],["19"])
+        self.assertFalse(outcome["canonical_ready"])
+
+    def test_elite_denial_blocks_only_its_alias_until_reset(self):
+        from urllib.error import HTTPError
+        self.elite()
+        self.env[LIVE["elite"]]="elite-key"
+        snap=self.mov()
+        op=Opener(None)
+        with patch.object(r,"ash_fetch",return_value=([],985)), patch.object(
+                op,"open",side_effect=HTTPError("test",429,"",headers(),None)):
+            r.collect(self.root,self,self.env,snap,lambda:AT,op)
+        self.assertEqual(r.budget(self.root,LIVE["elite"],AT),0)
+        self.assertEqual(r.budget(self.root,LIVE["czech"],AT),50)
+        self.assertEqual(r.budget(self.root,LIVE["elite"],AT+timedelta(seconds=3601)),49)

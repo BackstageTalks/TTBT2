@@ -47,7 +47,11 @@ jobs:
         run: |
           source ../scripts/quiet.sh
           test -f leagues/moviodds.json || exit 0
-          git add leagues/ledger.json leagues/moviodds.json
+          if test -f leagues/ledger.json; then
+            git add leagues/ledger.json leagues/moviodds.json
+          else
+            git add leagues/moviodds.json
+          fi
           if ! git diff --cached --quiet; then
             git commit -m "Settle open league picks"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)

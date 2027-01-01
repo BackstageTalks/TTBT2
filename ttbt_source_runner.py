@@ -11,7 +11,7 @@ from urllib.request import build_opener, Request
 from urllib.parse import urlencode
 
 from moviodds_probe import URL as MOV_URL, rows as mov_rows, MAX_BYTES as MOV_MAX
-from ttbt_moviodds import sets as mov_sets
+from ttbt_moviodds import elite_open
 from ttbt_apish import compact as ash_compact, fetch as ash_fetch
 from ttbt_leagues import complete as legal
 from ttbt_allsports import compact as ra_compact
@@ -65,7 +65,7 @@ def native_rows(events,source,day,category=None):
                     and all(type(x)is int and x>0 for x in row[8]) and row[8][0]!=row[8][1]
                     and all(type(x)is int for x in row[6]) and legal(row[6],row[7])):
                 raise ValueError()
-            value=dict(id=str(row[0]),start=utc(row[1]).isoformat(),players=list(map(str,row[8])),score=row[6],league=name)
+            value=dict(id=str(row[0]),start=utc(row[1]).isoformat(),players=list(map(str,row[8])),names=row[2:4],score=row[6],league=name)
             if value["id"] in out and out[value["id"]]!=value: bad.add(value["id"])
             out[value["id"]]=value
         except (KeyError,ValueError,TypeError,IndexError,OverflowError,AttributeError):
@@ -166,7 +166,7 @@ def budget(root,alias,at):
         outcome=root/ROOT/"outcomes"/f.name
         if outcome.exists():
             result=load(outcome)
-            if result.get("status")=="complete" and result.get("claim_sha256")==digest(claim):
+            if result.get("status") in ("complete","denied") and result.get("claim_sha256")==digest(claim):
                 row.update(result.get("quota",{}))
         if claim.get("source")=="recodex":gateway.append(row)
         if claim.get("alias")==alias:history.append(row)
@@ -194,12 +194,34 @@ def budget(root,alias,at):
 
 def collect(root,writer,env,covered,clock=now,opener=None):
     opener=opener or build_opener(NoRedirect())
-    picks,receipts=unresolved(load(root/"leagues/ledger.json"),covered,clock())
+    path=root/"leagues/ledger.json"
+    ledger=load(path) if path.exists() else {}
+    if isinstance(covered,dict):
+        ids=set(covered["league"])
+        current=elite_open(root,clock()) if covered["elite"] else {}
+        finals=[]
+        for uid,old in covered["elite"].items():
+            pick=current.get(uid)
+            if not pick or any(old[k]!=pick[k] for k in ("ids","start","players")):
+                continue
+            if old["score"] is not None:
+                finals.append(dict(id=uid,league="elite",source="mov",status="final",
+                                   observed=covered["at"],candidate_score=old["score"],fixture=old["moviodds"]))
+            else:
+                ledger[uid]=pick
+                ids.add(uid)
+        if finals:
+            writer.write(ROOT/"outcomes"/(digest([env["GITHUB_RUN_ID"],"mov-elite"])+".json"),
+                         dict(status="complete",canonical_ready=False,receipts=finals))
+    else:
+        ids=covered
+    picks,receipts=unresolved(ledger,ids,clock())
     if not picks:return
     for f in (root/ROOT/"outcomes").glob("*.json"):
         saved=load(f)
         if saved.get("status")=="complete":
             receipts.extend(r for r in saved["receipts"] if r["source"]=="recodex" or r["status"] in ("final","conflict"))
+    blocked=set()
     for source in ("apish","recodex"):
         actions=_plan(picks,receipts,clock(),include_targets=True)["actions"]
         for a in actions:
@@ -207,35 +229,59 @@ def collect(root,writer,env,covered,clock=now,opener=None):
             alias=a["alias"] or "ASH_L"
             key=env.get(alias,"").strip()
             at=clock()
-            if not key or budget(root,alias,at)<=0:continue
+            if alias in blocked or not key or budget(root,alias,at)<=0:continue
             name=digest([env["GITHUB_RUN_ID"],source,a["day"],a["category"]])+".json"
             claim=dict(a,alias=alias,reserved=at.isoformat(),schema="tt-orchestration-claim-v1")
             writer.write(ROOT/"claims"/name,claim)
-            if source=="apish":
-                events,left=ash_fetch(a["day"],key,opener,fresh=True)
-                require(type(left)is int and 0<=left<1000,"invalid_credits")
-                proof=dict(credits=left)
-            else:
-                d=dt.date.fromisoformat(a["day"])
-                url=f"https://{HOST}/api/table-tennis/category/{a['category']}/events/{d.day}/{d.month}/{d.year}"
-                req=Request(url,headers={"x-rapidapi-key":key,"x-rapidapi-host":HOST})
-                with opener.open(req,timeout=30) as resp:
-                    require(resp.status==200,"unexpected_status")
-                    proof=quota.window(resp.headers,clock().timestamp())
-                    gateway_left=gate_header(resp.headers,"remaining")
-                    seconds=gate_header(resp.headers,"reset")
-                    require(0<=gateway_left<gate_header(resp.headers,"limit") and 0<seconds<=32*quota.DAY,
-                            "gateway_unverified")
-                    proof.update(gateway_left=gateway_left,gateway_reset=clock().timestamp()+seconds)
-                    raw=resp.read(20_000_001)
-                    require(len(raw)<=20_000_000,"oversize")
-                    proof.update(bytes=len(raw))
-                    events=json.loads(raw)["events"]
-            require(isinstance(events,list),"invalid_events")
-            cards,bad=native_rows(events,source,a["day"],a["category"])
+            try:
+                if source=="apish":
+                    events,left=ash_fetch(a["day"],key,opener,fresh=True)
+                    require(type(left)is int and 0<=left<1000,"invalid_credits")
+                    proof=dict(credits=left)
+                else:
+                    d=dt.date.fromisoformat(a["day"])
+                    url=f"https://{HOST}/api/table-tennis/category/{a['category']}/events/{d.day}/{d.month}/{d.year}"
+                    req=Request(url,headers={"x-rapidapi-key":key,"x-rapidapi-host":HOST})
+                    with opener.open(req,timeout=30) as resp:
+                        require(resp.status==200,"unexpected_status")
+                        proof=quota.window(resp.headers,clock().timestamp())
+                        gateway_left=gate_header(resp.headers,"remaining")
+                        seconds=gate_header(resp.headers,"reset")
+                        require(0<=gateway_left<gate_header(resp.headers,"limit") and 0<seconds<=32*quota.DAY,
+                                "gateway_unverified")
+                        proof.update(gateway_left=gateway_left,gateway_reset=clock().timestamp()+seconds)
+                        raw=resp.read(20_000_001)
+                        require(len(raw)<=20_000_000,"oversize")
+                        proof.update(bytes=len(raw))
+                        events=json.loads(raw)["events"]
+                require(isinstance(events,list),"invalid_events")
+                cards,bad=native_rows(events,source,a["day"],a["category"])
+            except Exception as exc:
+                if source=="recodex" and getattr(exc,"code",None) in (401,403,429):
+                    stamp=clock().timestamp()
+                    try:
+                        until=quota.window(exc.headers,stamp)["reset"]
+                    except (ValueError,TypeError,AttributeError):
+                        until=stamp+quota.DAY
+                    writer.write(ROOT/"outcomes"/name,dict(status="denied",canonical_ready=False,
+                                 claim_sha256=digest(claim),quota=dict(blocked=until,end=stamp),receipts=[]))
+                # The durable claim stays spent. No evidence authorizes escalation.
+                print("::warning::TT source unavailable",alias)
+                blocked.add(alias)
+                continue
             evidence=evaluate(dict(picks=picks),claim,cards,bad,clock())
             for r in evidence:
                 p=next(x for x in picks if x["id"]==r["id"])
+                if p["league"]=="elite" and r["status"]=="unresolved":
+                    # Official player IDs and provider IDs belong to different namespaces.
+                    # Retain exact ordered name/time matches as research candidates only.
+                    expected="TT Elite Series Poland" if source=="apish" else "TT Elite Series"
+                    matches=[c for c in cards.values() if c["league"]==expected and
+                             utc(c["start"])==utc(p["start"]) and
+                             c["names"] in (p["players"],p["players"][::-1])]
+                    if matches:
+                        r.update(status="conflict",candidate_events=[c["id"] for c in matches])
+                    continue
                 # Unbound same-time scores cannot establish a final or justify another billable lookup.
                 if source=="apish" and not p.get("bindings",{}).get(source) and any(
                         card["start"]==utc(p["start"]).isoformat() and card["league"].startswith(NAMES[p["league"]])
@@ -255,7 +301,7 @@ def main():
     marker=Path(env["RUNNER_TEMP"])/"mov-covered.json"
     if not marker.exists() or not load(marker):return
     root=Path("state")
-    collect(root,Writer(root,env),env,set(load(marker)))
+    collect(root,Writer(root,env),env,load(marker))
 
 
 if __name__=="__main__":

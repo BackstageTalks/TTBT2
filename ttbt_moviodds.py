@@ -94,17 +94,50 @@ def settle(ledger, found, now, read=None):
     return done
 
 
+def elite_open(state, now):
+    """Use the same issued picks and accepted result overlay as the Elite board."""
+    from ttbt_settle_display import NAME, pending, independent_pending
+    import ttbt_api_results as api
+    elite = state / "elite"
+    if not (elite / "official.json").exists():
+        return {}
+    cards = api.overlay(load(elite / "official.json"), api.load(elite), now)
+    daily, winners = elite / NAME / "daily150.json", elite / NAME / "winners.json"
+    batches = load(daily) if daily.exists() else []
+    if winners.exists():
+        batches.append(dict(picks=load(winners)))
+    issued = [dict(picks={uid:p for uid,p in b["picks"].items()
+                          if not p.get("excluded") and p.get("score") is None})
+              for b in batches]
+    targets = pending(issued, cards, now)
+    targets.update(independent_pending(elite, cards, now))
+    return {uid:dict(league="TT Elite Series", start=c[1], players=c[2:4], ids=c[8:10], score=None)
+            for uid in targets for c in [cards[uid]]
+            if c[0]==uid and c[6]=="TT Elite Series" and c[8]!=c[9] and all(c[8:10])}
+
+
 def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     folder = state/'leagues'
     path, usage = folder/'ledger.json', folder/'moviodds.json'
-    if not path.exists():
+    enabled = os.environ.get("TTBT_SOURCE_RUNNER_ENABLED")=="on"
+    if not path.exists() and not enabled:
         return 0
-    ledger, now = load(path), clock()
+    ledger, now = load(path) if path.exists() else {}, clock()
+    elite = {}
+    if enabled:
+        try:
+            elite = elite_open(state, now)
+        except (OSError, ValueError, TypeError, KeyError, IndexError):
+            print("::warning::Elite snapshot unavailable")
     waiting = open_picks(ledger, now)
     # A match just before midnight UTC may end on the next day. Two newest days are enough for one run.
     days = sorted({day for p in waiting for day in dates(p, now)}, reverse=True)[:2]
+    # Preserve league coverage and reuse each complete UTC day for Elite.
+    extra = {day for p in elite.values() for day in dates(p, now)} - set(days)
+    days.extend(sorted(extra, reverse=True)[:2-len(days)])
     if not days:
         return 0
+    folder.mkdir(exist_ok=True)
     month = now.strftime('%Y-%m')
     old = load(usage) if usage.exists() else {}
     calls = old['calls'] if old.get('month') == month else 0
@@ -128,9 +161,12 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     count(settled=done, failed=failed)
-    if not failed and os.environ.get("TTBT_SOURCE_RUNNER_ENABLED")=="on":
+    if not failed and enabled:
         covered=[k for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)]
-        (Path(os.environ["RUNNER_TEMP"])/"mov-covered.json").write_text(json.dumps(covered))
+        settle(elite, found, now, days)  # temporary copies only
+        snapshot={k:p for k,p in elite.items() if dates(p,now)<=set(days)}
+        marker=Path(os.environ["RUNNER_TEMP"])/"mov-covered.json"
+        marker.write_text(json.dumps(dict(league=covered,elite=snapshot,at=now.isoformat())),encoding="utf8")
     return int(failed)
 
 
