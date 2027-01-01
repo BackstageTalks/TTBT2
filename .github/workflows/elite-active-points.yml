@@ -1,0 +1,78 @@
+name: Elite approved active history points
+on:
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        required: true
+        type: string
+      owner_approval:
+        required: true
+        type: string
+        description: OWNER_APPROVED_ELITE_ACTIVE_POINTS_40102
+      source_sha256:
+        required: true
+        type: string
+        description: Exact reviewed gzip SHA256
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+jobs:
+  enrich:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_ELITE_ACTIVE_POINTS_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_ELITE_ACTIVE_POINTS_40102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_ELITE_ACTIVE_POINTS_ENABLED: ${{ vars.TTBT_ELITE_ACTIVE_POINTS_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      APPROVED_SOURCE_SHA256: ${{ inputs.source_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Review immutable commit and source approval
+        run: |
+          source scripts/quiet.sh
+          set -eu -o pipefail
+          [[ "$APPROVED_MAIN_SHA" =~ ^[a-f0-9]{40}$ && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" && "$GITHUB_SHA" == "$APPROVED_MAIN_SHA" ]]
+          [[ "$APPROVED_SOURCE_SHA256" == e8e924e698670de22b0e75677be236145e839e5a5defd65107ac8b249c8e4c6d ]]
+          python3 ttbt_active_points.py
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Validate exact null-only delta locally
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_active_points.py --perform
+      - name: Persist exactly one private history file and verify readback
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        working-directory: state
+        run: |
+          source ../scripts/quiet.sh
+          set -eu -o pipefail
+          target=elite/elite-rich-v3-01/history.json
+          base=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
+          [[ "$(sha256sum "$target" | cut -d' ' -f1)" == 45ef568d5afd9a4a7d00bcde5c6a6b1731c36fdacd8d1ddc60129ccd195a1a1b ]]
+          git add -- "$target"
+          if git diff --cached --quiet; then
+            [[ "$(git show "FETCH_HEAD:$target" | sha256sum | cut -d' ' -f1)" == 45ef568d5afd9a4a7d00bcde5c6a6b1731c36fdacd8d1ddc60129ccd195a1a1b ]]
+            echo 'Exact replay: no new write'
+            exit 0
+          fi
+          [[ "$(git diff --cached --name-only)" == "$target" ]]
+          git commit -m "Exact reviewed missing Elite point vectors"
+          head=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          [[ "$(git show "FETCH_HEAD:$target" | sha256sum | cut -d' ' -f1)" == 45ef568d5afd9a4a7d00bcde5c6a6b1731c36fdacd8d1ddc60129ccd195a1a1b ]]
