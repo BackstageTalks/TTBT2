@@ -38,6 +38,15 @@ class Stage(unittest.TestCase):
         self.assertEqual(sum(r["expected"]["legalNative"] for r in obj["sources"]),50331)
         self.assertEqual(sum(r["expected"]["finals"] for r in obj["sources"]),50419)
         self.assertFalse(obj["canonical_write"])
+    def test_manifest_digest_actual_approved_raw_and_canonical(self):
+        raw=m.MANIFEST.read_bytes(); obj=json.loads(raw); p=m.manifest_provenance(raw,obj)
+        self.assertEqual(p['manifest_sha256'],'2b6b99a592bc3186a62845fc38fa29980fd669e59f9a74e5bfa0f640c912f8b6')
+        self.assertEqual(p['manifest_raw_bytes'],len(raw))
+        self.assertEqual(p['manifest_canonical_sha256'],m.sha(m.canonical(obj)))
+        self.assertEqual(p['manifest_canonical_bytes'],len(m.canonical(obj)))
+        self.assertNotEqual(p['manifest_sha256'],p['manifest_canonical_sha256'])
+        with self.assertRaisesRegex(m.Stop,'manifest_raw_object_mismatch'):
+            m.manifest_provenance(raw,{**obj,'schema':'different'})
     def test_approval_scope(self):
         env=dict(GITHUB_REPOSITORY="BackstageTalks/TTBT2",GITHUB_REF="refs/heads/main",GITHUB_EVENT_NAME="workflow_dispatch",
             GITHUB_RUN_ATTEMPT="1",SPORT_SPLIT_ENABLED="on",DATA_REPO="BackstageTalks/TTBT",TTBT_ELITE_APISH_STAGE_ENABLED="on",

@@ -98,7 +98,14 @@ def no_overlap(root,manifest):
                 require(not FIRST<=d<=LAST,"other_provider_date_overlap")
     require(not (root/PREFIX).exists() and not (root/PREFIX).is_symlink(),"stage_already_exists")
 
-def reconstruct(root,manifest):
+def manifest_provenance(raw_manifest,manifest):
+    require(isinstance(raw_manifest,bytes) and json.loads(raw_manifest)==manifest,"manifest_raw_object_mismatch")
+    return dict(manifest_sha256=sha(raw_manifest),manifest_raw_bytes=len(raw_manifest),
+                manifest_canonical_sha256=sha(canonical(manifest)),manifest_canonical_bytes=len(canonical(manifest)))
+
+def reconstruct(root,raw_manifest):
+    manifest=json.loads(raw_manifest)
+    provenance=manifest_provenance(raw_manifest,manifest)
     require(manifest.get("schema")=="tdb-elite-apish-early-stage-v1" and manifest.get("canonical_write") is False
             and manifest.get("provider_calls")==0,"manifest_schema")
     sources=manifest["sources"]
@@ -123,7 +130,7 @@ def reconstruct(root,manifest):
     report=dict(schema="tdb-elite-apish-early-stage-report-v1",source_days=len(sources),
                 counts=dict(counts),source_unique_final_ids=len(seen),eligible=len(rows),canonical_ready=0,
                 canonical_write=False,provider_calls=0,artifact_sha256=sha(raw),artifact_bytes=len(raw),
-                manifest_sha256=sha(canonical(manifest)),late_scope_not_included=True)
+                **provenance,late_scope_not_included=True)
     return raw,report
 
 def guard(env,digest):
@@ -146,7 +153,7 @@ def main(argv=None):
             return 0
         guard(os.environ,sha(raw_manifest))
         root=Path("state").resolve()
-        data,report=reconstruct(root,manifest)
+        data,report=reconstruct(root,raw_manifest)
         folder=root/PREFIX
         folder.mkdir(parents=True,exist_ok=False)
         with (folder/"matches.json.gz").open("xb") as f:f.write(data)
