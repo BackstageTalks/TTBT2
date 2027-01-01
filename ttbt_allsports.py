@@ -89,9 +89,75 @@ def accounts(env):
     return found
 
 
-def shares(names, used, wanted):
+def provider_state(state):
+    """Private, durable per-alias observation; absent legacy use is not proof of capacity."""
+    path = state/ROOT/'provider.json'
+    if path.exists():
+        records = json.loads(path.read_text(encoding='utf8'))
+        if not isinstance(records, dict):
+            raise ValueError('invalid provider ledger')
+        return records
+    legacy = state/ROOT/'usage.json'
+    old = json.loads(legacy.read_text(encoding='utf8')) if legacy.exists() else {}
+    return {n: {'status': 'unverified'} for n, count in old.get('calls', {}).items() if count}
+
+
+def save_provider(state, records):
+    path = state/ROOT/'provider.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(records, sort_keys=True), encoding='utf8')
+
+
+def provider_room(record, now):
+    if record is None:             # first meaningful request, not a separate probe
+        return 1
+    if not isinstance(record, dict):
+        return 0
+    status, reset = record.get('status'), record.get('reset_at')
+    if status != 'observed' or type(reset) is not int or reset <= 0:
+        return 0
+    remaining = record.get('remaining')
+    if type(remaining) is not int or not 0 <= remaining <= DAILY or record.get('limit') != DAILY:
+        return 0
+    if now >= reset:
+        return 1                  # reset is only permission to re-observe once
+    return max(0, remaining-KEEP)
+
+
+def parse_quota(headers, now):
+    values = []
+    for field in ('limit', 'remaining', 'reset'):
+        raw = headers.get('x-ratelimit-requests-' + field)
+        if not isinstance(raw, str) or not raw.isascii() or not raw.isdecimal() or len(raw) > 10:
+            raise ValueError('missing or malformed provider quota')
+        values.append(int(raw))
+    limit, remaining, reset = values
+    if limit != DAILY or not 0 <= remaining <= limit or not 1 <= reset <= 86400:
+        raise ValueError('unexpected provider quota')
+    # RapidAPI requests-reset is a duration in seconds. Round up to avoid an early reset.
+    return dict(status='observed', limit=limit, remaining=remaining, reset_at=int(now)+reset+1)
+
+
+def reserve(state, names, today, wanted, now):
+    used = usage(state, today)
+    records = provider_state(state)
+    planned = shares(names, used, wanted, {n: provider_room(records.get(n), now) for n in names})
+    before = {n: records.get(n) for n in planned}
+    # Persist a pessimistic hold before the workflow saves the reservation remotely.
+    # A missing response or interrupted run cannot restore an unknown balance.
+    for n in planned:
+        record = records.get(n)
+        records[n] = (dict(record, status='pending') if record and record.get('reset_at', 0) > now
+                      else {'status': 'pending'})
+    save_usage(state, today, {n: used.get(n, 0)+planned.get(n, 0) for n in {*used, *planned}})
+    save_provider(state, records)
+    (state/ROOT/'reservation.json').write_text(json.dumps(dict(day=today, shares=planned, before=before)), encoding='utf8')
+    return planned
+
+
+def shares(names, used, wanted, provider_rooms=None):
     """The wanted requests spread evenly, so one refused account costs little and a small run tests every key."""
-    room, out = {n: DAILY-KEEP-used.get(n, 0) for n in names}, Counter()
+    room, out = {n: min(DAILY-KEEP-used.get(n, 0), provider_rooms[n]) if provider_rooms is not None else DAILY-KEEP-used.get(n, 0) for n in names}, Counter()
     while wanted > 0 and any(room[n] > out[n] for n in names):
         for name in names:
             if wanted > 0 and room[name] > out[name]:
@@ -100,28 +166,37 @@ def shares(names, used, wanted):
     return dict(out)
 
 
-def fetch(opener, key, day, category):
+def fetch(opener, key, day, category, clock):
     y, m, d = day.split('-')
     url = f'https://{HOST}/api/table-tennis/category/{category}/events/{int(d)}/{int(m)}/{y}'
     request = Request(url, headers={'x-rapidapi-key': key, 'x-rapidapi-host': HOST, 'Accept': 'application/json',
                                     'User-Agent': 'BlinQ-TTBT/1.0'})
     with opener.open(request, timeout=60) as reply:
-        left = reply.headers.get('x-ratelimit-requests-remaining') or ''
+        quota = parse_quota(reply.headers, clock().timestamp())
         raw = reply.read(MAX_BYTES+1)
         if len(raw) > MAX_BYTES:
             raise ValueError('oversized')
         events = json.loads(raw).get('events') if reply.status == 200 else [] if reply.status == 204 else None
         if not isinstance(events, list):
             raise ValueError('unexpected answer')
-        return [compact(e) for e in events], int(left) if left.isdecimal() else None
+        return [compact(e) for e in events], quota
 
 
 def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda: dt.datetime.now(dt.timezone.utc)):
     keys, used = accounts(env), usage(state, today)
     # The reservation put the planned share of every key into usage.json already.
-    left = dict(json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))['shares'])
+    reservation = json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))
+    left = dict(reservation['shares'])
+    before = reservation['before']
+    records = provider_state(state)
+    if reservation.get('day') != today or set(left) != set(before) or any(
+            type(n) is not int or n <= 0 or n > DAILY-KEEP or n > provider_room(before[k], clock().timestamp())
+            or used.get(k, 0) < n or records.get(k, {}).get('status') != 'pending'
+            for k, n in left.items()):
+        raise ValueError('missing or invalid provider reservation')
     opener, names = opener or build_opener(NoRedirect()), [n for n in left if n in keys]
-    report = dict(day=today, started=clock().isoformat(), missing_keys=[n for n in KEYS if n not in keys], refused={},
+    report = dict(day=today, started=clock().isoformat(), missing_keys=[n for n in KEYS if n not in keys],
+                  quota_held=[n for n in keys if n not in left and not provider_room(records.get(n), clock().timestamp())], refused={},
                   calls={}, stored=0, rows=0, empty=[], failed=[], used_up=[])
     bad = 0
     for day, category in todo:
@@ -133,21 +208,33 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
         left[name] -= 1
         report['calls'][name] = report['calls'].get(name, 0)+1
         try:
-            rows, remaining = fetch(opener, keys[name], day, category)
+            rows, quota = fetch(opener, keys[name], day, category, clock)
         except HTTPError as error:
             report['failed'].append([day, category, error.code])
-            if error.code in (401, 403, 429):       # this account only; the list waits for another run
+            records[name] = {'status': 'unverified'}
+            names.pop(0)
+            if error.code in (401, 403, 429):
                 report['refused'][name] = error.code
-                names.pop(0)
             else:
                 bad += 1
             continue
         except Exception as error:
             report['failed'].append([day, category, type(error).__name__])
+            records[name] = {'status': 'unverified'}
+            names.pop(0)
             bad += 1
             continue
         bad = 0
-        if remaining is not None and remaining <= KEEP:
+        previous = before[name] if report['calls'][name] == 1 else records[name]
+        if (previous and previous.get('status') == 'observed' and
+                clock().timestamp() < previous.get('reset_at', 0) and
+                quota['remaining'] >= previous['remaining']):
+            records[name] = {'status': 'unverified'}
+            names.pop(0)
+            report['failed'].append([day, category, 'contradictory quota'])
+            continue
+        records[name] = quota
+        if quota['remaining'] <= KEEP:
             left[name] = 0
             report['used_up'].append(name)
         if not rows:
@@ -163,6 +250,16 @@ def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda
     final = {n: used.get(n, 0)-reserved.get(n, 0)+report['calls'].get(n, 0) for n in {*used, *reserved}}
     # The provider's own balance wins over this count, for the rest of the day.
     save_usage(state, today, {**final, **{n: DAILY-KEEP for n in (*report['used_up'], *report['refused'])}})
+    # A planned but unused alias can safely recover its original observation.
+    for name in left:
+        if not report['calls'].get(name):
+            if before[name] is None:
+                records.pop(name, None)
+            else:
+                records[name] = before[name]
+    save_provider(state, records)
+    # Consume the local reservation; the workflow persists this with the data.
+    (state/ROOT/'reservation.json').write_text(json.dumps(dict(day=today, shares={}, before={})), encoding='utf8')
     return report
 
 
@@ -209,10 +306,7 @@ def main(argv=None, env=os.environ, state=Path('state')):
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     todo, folder = plan(state, days, categories, args.max_calls), state/ROOT
     if args.step == 'reserve':
-        used = usage(state, today)
-        planned = shares(accounts(env), used, len(todo))
-        save_usage(state, today, {n: used.get(n, 0)+planned.get(n, 0) for n in {*used, *planned}})
-        (folder/'reservation.json').write_text(json.dumps(dict(day=today, shares=planned)), encoding='utf8')
+        reserve(state, accounts(env), today, len(todo), dt.datetime.now(dt.timezone.utc).timestamp())
         return 0
     if json.loads((folder/'reservation.json').read_text(encoding='utf8'))['day'] != today:
         raise ValueError('old reservation')
