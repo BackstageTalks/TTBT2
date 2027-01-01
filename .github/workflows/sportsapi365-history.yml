@@ -87,6 +87,7 @@ jobs:
           test "$DATA_REPO" = BackstageTalks/TTBT
           test "$CONFIRM_FREE" = true
           bash scripts/read-state.sh
+          python sportsapi365_shared_quota.py state
       - name: Reserve each call durably, collect and archive normalized pages
         if: inputs.perform_requests == true && inputs.confirm_free == true && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_SPORTSAPI365_HISTORY_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT'
         env:

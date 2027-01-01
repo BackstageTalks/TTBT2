@@ -1,0 +1,82 @@
+name: Matchstat TT Cup 2022 isolated bulk
+on:
+  workflow_dispatch:
+    inputs:
+      date_from:
+        type: string
+        required: true
+      date_to:
+        type: string
+        required: true
+      alias:
+        type: choice
+        required: true
+        options: [RAPIDAPI_KEY, RAPIDAPI_KEY_B, RAPIDAPI_KEY_BT, RAPIDAPI_KEY_D, RAPIDAPI_KEY_HBTBT, RAPIDAPI_KEY_K, RAPIDAPI_KEY_L, RAPIDAPI_KEY_M, RAPIDAPI_KEY_TTTBT]
+      max_calls:
+        type: string
+        required: true
+        default: "2"
+      approved_main_sha:
+        type: string
+        required: true
+      owner_approval:
+        type: string
+        required: true
+        description: OWNER_APPROVED_MATCHSTAT_TT_BULK after explicit owner approval
+      proof_sha256:
+        type: string
+        required: true
+        description: Exact independently verified private account evidence SHA256
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-sportsapi365-history
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_MATCHSTAT_BULK_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_MATCHSTAT_TT_BULK'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATE_FROM: ${{ inputs.date_from }}
+      DATE_TO: ${{ inputs.date_to }}
+      MAX_CALLS: ${{ inputs.max_calls }}
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_MATCHSTAT_BULK_ENABLED: ${{ vars.TTBT_MATCHSTAT_BULK_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      MATCHSTAT_ALIAS: ${{ inputs.alias }}
+      MATCHSTAT_PROOF_SHA256: ${{ inputs.proof_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Validate approved commit, selected alias and dry plan
+        run: |
+          source scripts/quiet.sh
+          [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$APPROVED_MAIN_SHA" == "$GITHUB_SHA" && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" ]]
+          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_MATCHSTAT_TT_BULK ]]
+          [[ "$MATCHSTAT_PROOF_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          case "$MATCHSTAT_ALIAS" in
+            RAPIDAPI_KEY|RAPIDAPI_KEY_B|RAPIDAPI_KEY_BT|RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
+            *) exit 2 ;;
+          esac
+          python sportsapi365_bulk.py --date-from "$DATE_FROM" --date-to "$DATE_TO" --max-calls "$MAX_CALLS"
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Verify account binding, reserve each request, archive legal pages privately
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          MATCHSTAT_SCOPE_KEY: ${{ secrets[inputs.alias] }}
+        run: |
+          source scripts/quiet.sh
+          python sportsapi365_bulk.py --date-from "$DATE_FROM" --date-to "$DATE_TO" --max-calls "$MAX_CALLS" --perform
