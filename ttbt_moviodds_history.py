@@ -62,8 +62,7 @@ def reserve(state, observed_used, checked, now, run):
                   observed_used=observed_used, calls_after=calls+2, checked=checked.isoformat(),
                   reserved_at=now.isoformat())
     write(marker, record, exclusive=True)
-    write(state/USAGE, dict(month=month(now), calls=calls+2, checked=now.isoformat(),
-                            waiting=0, settled=0, failed=True))
+    write(state/USAGE, {**old, "month":month(now), "calls":calls+2})
     return record
 
 def name(s):
