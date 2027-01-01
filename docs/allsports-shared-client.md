@@ -1,0 +1,7 @@
+# AllSports shared account quota client (research only)
+
+Portable client source pinned to TBT #2822 b14d16c, blob f280737579b9882d8dc902784e6cd30a9d6a29d6. Core #2821 prerequisite; TBT shared control route disabled by default. Client independently disabled, no direct-provider fallback, retry or redirect, exact per-repo path. A Stop is terminal for the entire collection run; do not rotate accounts after it. Physical provider attempt only after central receipt of reservation, exact provider header proof returned once. Raw response is usable only after verified final receipt.
+
+This draft adds transport and offline tests, no collector call-site/workflow/cron/config change. Today's existing 2024/25 AllSports collection and quota PR #46 remain unchanged. After owner approvals and completed migration, wire existing ttbt_allsports fetch entrypoint to this client for every request, ensure local fallback cannot be used and test actual collector entrypoint before start.
+
+Quiesce legacy calls across repos first; verify exact approved provider subscriptions + credential HMAC registry, monthly Free-plan and bandwidth/overage proof; guarded create-only central seed and readback. Dedicated control token per repo, private shared HMAC pepper, never log secrets or raw reply. New route must be independently reviewed and approved, then deployed disabled, then owner explicitly approves collector migration and activation. No paid calls, credentials, DB writes, workflow dispatch or live changes here.
