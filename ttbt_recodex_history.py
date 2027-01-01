@@ -47,6 +47,11 @@ def write(path, obj):
 def plan(state, first, last):
     if not FIRST <= first <= last <= LAST:
         raise ValueError("outside historical scope")
+    return unobserved_dates(state, first, last)
+
+
+def unobserved_dates(state, first, last):
+    """Callers pin their own date range. No existing source day is replayed."""
     seen = set()
     for name in ("czech-liga-pro", "tt-cup"):
         with gzip.open(state/BETDONE/(name+".csv.gz"), "rt", encoding="utf-8") as f:
@@ -60,7 +65,8 @@ def plan(state, first, last):
     return [day.isoformat() for i in range((last-first).days+1)
             if (day := first+dt.timedelta(days=i)) not in seen
             and not (state/ALLSPORTS/(day.isoformat()+".json.gz")).exists()
-            and not (state/ROOT/"days"/"1369"/(day.isoformat()+".json.gz")).exists()]
+            and not (state/ROOT/"days"/"1369"/(day.isoformat()+".json.gz")).exists()
+            and not (state/ROOT/"keypilot"/"days"/"1369"/(day.isoformat()+".json.gz")).exists()]
 
 
 def integer_id(x):
@@ -276,6 +282,35 @@ def collect(state, alias, key, p, ledger, run, opener=None, clock=lambda:dt.date
     return 0
 
 
+def pilot_bulk_guard(state,p,alias):
+    """Pilot evidence never grants bulk entitlement; pending pilot blocks shared lane."""
+    root=state/ROOT/"keypilot"
+    marker=root/"reservation.json"
+    if not marker.exists():
+        return
+    rec=read(marker)
+    report=read(root/"report.json")
+    if (rec.get("status")!="observed" or report.get("status")!="complete"
+        or report.get("bulk_eligible") is not False):
+        raise ValueError("key pilot reservation held")
+    matches=[e for e in rec["entries"] if e["alias"]==alias]
+    observations=[e for e in report["aliases"] if e["alias"]==alias]
+    if len(matches)!=1 or len(observations)!=1:
+        raise ValueError("pilot account not observed")
+    if matches[0]["credential_sha256"]!=p["credential_sha256"] or observations[0]["status"]!="observed":
+        raise ValueError("pilot and entitlement binding differ")
+    q=observations[0]["quota"]
+    checked, expiry=instant(p["checked_at"]),instant(p["expires_at"])
+    past_checked, past_expiry=instant(q["observed_at"]),instant(q["expires_at"])
+    if q["limit"]!=LIMIT or checked<past_checked:
+        raise ValueError("independent post-pilot account proof required")
+    if checked<past_expiry:
+        if abs((expiry-past_expiry).total_seconds())>120 or p["remaining"]>q["remaining"]:
+            raise ValueError("pilot quota evidence contradicted")
+    elif expiry<=past_expiry:
+        raise ValueError("reset unconfirmed")
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("step", choices=("reserve","collect"))
@@ -289,6 +324,7 @@ def main():
     key=os.environ.get("RECODEX_KEY","")
     run=os.environ["GITHUB_RUN_ID"]
     p=read(root/"entitlement.json")
+    pilot_bulk_guard(state,p,args.alias)
     ledger=read(root/"usage.json") if (root/"usage.json").exists() else {"schema":1,"accounts":{}}
     if args.step=="reserve":
         n=proof(p,args.alias,key,dt.datetime.now(UTC))[3]
