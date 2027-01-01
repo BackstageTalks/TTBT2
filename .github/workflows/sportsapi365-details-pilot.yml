@@ -1,0 +1,79 @@
+name: Matchstat TT shared detail feasibility
+on:
+  workflow_dispatch:
+    inputs:
+      max_calls:
+        required: true
+        type: string
+        default: "30"
+      alias:
+        required: true
+        type: choice
+        options: [RAPIDAPI_KEY, RAPIDAPI_KEY_B, RAPIDAPI_KEY_BT, RAPIDAPI_KEY_D, RAPIDAPI_KEY_HBTBT, RAPIDAPI_KEY_K, RAPIDAPI_KEY_L, RAPIDAPI_KEY_M, RAPIDAPI_KEY_TTTBT]
+      approved_main_sha:
+        required: true
+        type: string
+      owner_approval:
+        required: true
+        type: string
+        description: OWNER_APPROVED_MATCHSTAT_TT_SHARED_DETAILS
+      proof_sha256:
+        required: true
+        type: string
+        description: Exact independently verified shared private account proof SHA256
+      manifest_sha256:
+        required: true
+        type: string
+        description: Exact independently verified private candidate manifest SHA256
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-sportsapi365-history
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_MATCHSTAT_DETAILS_SHARED_ENABLED == 'on' && vars.TTBT_SPORTSAPI365_DETAILS_ENABLED != 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_MATCHSTAT_TT_SHARED_DETAILS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_MATCHSTAT_DETAILS_SHARED_ENABLED: ${{ vars.TTBT_MATCHSTAT_DETAILS_SHARED_ENABLED }}
+      TTBT_SPORTSAPI365_DETAILS_ENABLED: ${{ vars.TTBT_SPORTSAPI365_DETAILS_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      MATCHSTAT_ALIAS: ${{ inputs.alias }}
+      MATCHSTAT_PROOF_SHA256: ${{ inputs.proof_sha256 }}
+      MATCHSTAT_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+      MAX_CALLS: ${{ inputs.max_calls }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Validate exact owner approval, selected alias and dry plan
+        run: |
+          source scripts/quiet.sh
+          [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" && "$APPROVED_MAIN_SHA" == "$GITHUB_SHA" ]]
+          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_MATCHSTAT_TT_SHARED_DETAILS ]]
+          [[ "$MATCHSTAT_PROOF_SHA256" =~ ^[0-9a-f]{64}$ && "$MATCHSTAT_MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          case "$MATCHSTAT_ALIAS" in
+            RAPIDAPI_KEY|RAPIDAPI_KEY_B|RAPIDAPI_KEY_BT|RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
+            *) exit 2 ;;
+          esac
+          python sportsapi365_details_pilot.py --max-calls "$MAX_CALLS"
+      - name: Read verified private state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Verify native candidate evidence and shared account quota before each detail
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          MATCHSTAT_SCOPE_KEY: ${{ secrets[inputs.alias] }}
+        run: |
+          source scripts/quiet.sh
+          python sportsapi365_details_pilot.py --max-calls "$MAX_CALLS" --perform

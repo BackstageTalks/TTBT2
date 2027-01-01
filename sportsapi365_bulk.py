@@ -38,9 +38,17 @@ def scope(env):
 
 
 def proof(root,expected_hash,alias,key,at):
-    raw=(root/PROOF_FILE).read_bytes()
+    path=root/PROOF_FILE
+    q.require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root.resolve()/h.PREFIX),"bulk_proof_path_invalid")
+    raw=path.read_bytes()
     q.require(hashlib.sha256(raw).hexdigest()==expected_hash,"bulk_proof_digest_mismatch")
-    return q.account_proof(json.loads(raw),alias,key,at)
+    def unique(pairs):
+        out={}
+        for k,v in pairs:
+            q.require(k not in out,"bulk_proof_duplicate_key")
+            out[k]=v
+        return out
+    return q.account_proof(json.loads(raw,object_pairs_hook=unique),alias,key,at)
 
 
 def plan(root,start,end):
@@ -98,7 +106,7 @@ def transport(league,day,page,key):
 
 def collect(root,writer,days,alias,key,p,run,max_calls,clock=h.now,fetch=transport):
     q.require(type(max_calls)is int and 1<=max_calls<=h.CAP and len(days)==len(set(days))
-              and all(FIRST<=d<=LAST for d in days),"invalid_bulk_plan")
+              and all(FIRST<=d<=LAST for d in days) and p.get("alias")==alias and p.get("identity")==q.fp(key),"invalid_bulk_plan")
     ledger=q.Ledger(root,writer,p,run,clock)
     total=Counter()
     def guarded(league,day,page,credential):
@@ -137,6 +145,7 @@ def main():
         alias,key,sha=scope(os.environ)
         root=Path("state").resolve()
         p=proof(root,sha,alias,key,h.now())
+        q.verify_legacy_history(root)
         dates=plan(root,args.date_from,args.date_to)
         if not dates:
             print(json.dumps({"state":"no_unobserved_days"}))

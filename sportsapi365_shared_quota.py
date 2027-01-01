@@ -1,4 +1,4 @@
-"""One-way exclusion and immutable request-window quota ledger for Matchstat TT research."""
+"""Shared typed request-window quota ledger for Matchstat TT history and detail research."""
 import datetime as dt
 import hashlib
 import re
@@ -6,7 +6,8 @@ from pathlib import Path
 import sportsapi365_history as h
 
 SHARED = h.PREFIX/"shared-quota/v1"
-DETAIL = h.PREFIX/"detail-pilot/v1/reservations"
+DETAIL = h.PREFIX/"detail-pilot/v1/reservations" # old independent #27 claims, never silently migrate
+DETAIL_EVIDENCE = SHARED/"detail-evidence"
 FREE = "x-ratelimit-rapid-free-plans-hard-limit-"
 FREE_VARIANT = "x-rate-limit-rapid-free-plans-hard-limit-"
 UTC=h.UTC
@@ -37,7 +38,7 @@ def legacy_allowed(root):
     """
     root=Path(root)
     marker=root/SHARED/"claims"
-    return root.is_dir() and not root.is_symlink() and not marker.exists() and not marker.is_symlink()
+    return root.is_dir() and not root.is_symlink() and not marker.exists() and not marker.is_symlink() and not (root/DETAIL).exists() and not (root/DETAIL).is_symlink()
 
 
 def header(headers,name):
@@ -62,7 +63,7 @@ def gateway_header(headers,suffix):
 
 
 def account_proof(p, alias, key, at):
-    require(type(p) is dict and p.get("schema")=="verified-provider-proof-v1"
+    require(alias in h.KEYS and isinstance(key,str) and bool(key) and type(p) is dict and p.get("schema")=="verified-provider-proof-v1"
             and p.get("host")==h.HOST and p.get("alias")==alias and p.get("credential_identity")==fp(key),
             "provider_binding_unproven")
     for field in ("provider_account_verified","free_no_overage","hard_request_stop",
@@ -102,6 +103,8 @@ class Ledger:
         self.remaining,self.gateway=proof["remaining"],proof["gateway_free_remaining"]
         self.latest=proof["observed"]
         self.ordinal=0
+        self.detail_claimed=set()
+        self.inflight=None
         n=0
         for path in sorted((self.root/SHARED/"claims").glob("*/*.json")):
             claim=h.file_obj(self.root,path.relative_to(self.root))
@@ -117,18 +120,38 @@ class Ledger:
                     and 0<=q["remaining"]<h.CAP and type(q.get("gateway_free_limit")) is int
                     and type(q.get("gateway_free_remaining")) is int and 0<=q["gateway_free_remaining"]<q["gateway_free_limit"],
                     "shared_claim_corrupt")
-            # A response receipt alone isn't proof the historical page was durably persisted.
-            page=h.page_path(claim["league"],h.parse_day(claim["day"]),claim["page"])
-            require((self.root/page).is_file(),"shared_page_unconfirmed")
-            stored=h.file_obj(self.root,page)
-            require(stored.get("raw_body_sha256")==result.get("raw_body_sha256"),"shared_page_unconfirmed")
+            # A response receipt alone isn't proof that its source artifact was durably persisted.
+            kind=claim.get("kind","history") # backwards-compatible existing #48 page claims
+            require(kind in ("history","detail") and result.get("kind","history")==kind,"shared_claim_kind_invalid")
+            if kind=="history":
+                page=h.page_path(claim["league"],h.parse_day(claim["day"]),claim["page"])
+                require((self.root/page).is_file(),"shared_page_unconfirmed")
+                stored=h.file_obj(self.root,page)
+                require(stored.get("raw_body_sha256")==result.get("raw_body_sha256"),"shared_page_unconfirmed")
+            else:
+                mid=claim.get("provider_id")
+                require(type(mid)is int and 0<mid<10**12 and mid not in self.detail_claimed,"duplicate_or_invalid_detail_claim")
+                require(isinstance(claim.get("candidate_sha256"),str) and re.fullmatch("[a-f0-9]{64}",claim["candidate_sha256"]),"detail_candidate_digest_invalid")
+                evidence=detail_path(mid)
+                require((self.root/evidence).is_file() and not (self.root/evidence).is_symlink(),"shared_detail_unconfirmed")
+                stored=h.file_obj(self.root,evidence)
+                require(stored.get("schema")=="matchstat-shared-detail-v1" and stored.get("provider_id")==mid
+                        and stored.get("candidate_sha256")==claim["candidate_sha256"]
+                        and stored.get("receipt_sha256")==h.digest(claim)
+                        and stored.get("raw_body_sha256")==result.get("raw_body_sha256")
+                        and result.get("artifact_sha256")==h.digest(stored)
+                        and stored.get("canonical_ready") is False,"shared_detail_unconfirmed")
+                self.detail_claimed.add(mid)
             alias,identity,binding=claim["alias"],claim["credential_identity"],claim["account_binding_sha256"]
             seen=ts(result["quota"]["observed_utc"])
             # This gateway cap may cover more than one subscription. Keep the
             # conservative lower bound across every claim in the same gateway window.
-            if abs((ts(claim["gateway_free_reset_utc"])-proof["gateway_free_reset"]).total_seconds())<=120:
-                require(seen<=proof["observed"],"proof_predates_shared_usage")
-                self.gateway=min(self.gateway,result["quota"]["gateway_free_remaining"])
+            gateway_reset=ts(claim["gateway_free_reset_utc"])
+            if abs((gateway_reset-proof["gateway_free_reset"]).total_seconds())<=120:
+                require(seen<=proof["observed"] and q["gateway_free_limit"]==proof["gateway_free_limit"],"proof_predates_or_conflicts_shared_usage")
+                self.gateway=min(self.gateway,q["gateway_free_remaining"])
+            elif self.clock()<gateway_reset or proof["observed"]<gateway_reset:
+                raise h.Stop("gateway_window_unconfirmed")
             matching=binding==proof["binding"] or identity==proof["identity"] or alias==proof["alias"]
             if matching:
                 require((alias,identity,binding)==(proof["alias"],proof["identity"],proof["binding"]),
@@ -143,8 +166,18 @@ class Ledger:
         self.remaining=min(self.remaining,h.CAP-n)
 
     def reserve(self,league,day,page):
+        return self._reserve({"kind":"history","league":league,"day":day.isoformat(),"page":page})
+
+    def reserve_detail(self,mid,candidate_sha):
+        require(type(mid)is int and 0<mid<10**12 and mid not in self.detail_claimed and
+                isinstance(candidate_sha,str) and re.fullmatch("[a-f0-9]{64}",candidate_sha),"detail_already_claimed_or_invalid")
+        leaf, claim=self._reserve({"kind":"detail","provider_id":mid,"candidate_sha256":candidate_sha})
+        self.detail_claimed.add(mid)
+        return leaf,claim
+
+    def _reserve(self,fields):
         before=self.clock()
-        require(0<self.remaining<=h.CAP and self.gateway>0 and before>=self.latest
+        require(self.inflight is None and 0<self.remaining<=h.CAP and self.gateway>0 and before>=self.latest
                 and before-self.latest<=dt.timedelta(minutes=5)
                 and before+dt.timedelta(seconds=60)<min(self.proof["reset"],self.proof["gateway_free_reset"]),"shared_budget_stop")
         self.ordinal+=1
@@ -153,22 +186,58 @@ class Ledger:
         claim={"schema":"matchstat-shared-quota-v1","alias":p["alias"],"credential_identity":p["identity"],
                "account_binding_sha256":p["binding"],"reserved_utc":before.isoformat(),
                "request_reset_utc":p["reset"].isoformat(),"gateway_free_reset_utc":p["gateway_free_reset"].isoformat(),
-               "league":league,"day":day.isoformat(),"page":page,
-               "remaining_before":self.remaining,"gateway_free_remaining_before":self.gateway}
+               "remaining_before":self.remaining,"gateway_free_remaining_before":self.gateway,**fields}
         self.writer.write(SHARED/"claims"/leaf,claim)
+        self.inflight=(leaf,h.digest(claim))
         after=self.clock()
         require(after-before<=dt.timedelta(minutes=2) and
                 after+dt.timedelta(seconds=60)<min(p["reset"],p["gateway_free_reset"]),"shared_reservation_expired")
         return leaf,claim
 
     def observe(self,leaf,claim,headers,raw_sha):
+        require(claim.get("kind","history")=="history","shared_claim_kind_invalid")
+        return self._observe(leaf,claim,headers,raw_sha)
+
+    def observe_detail(self,leaf,claim,headers,raw_sha,evidence):
+        require(claim.get("kind")=="detail" and isinstance(evidence,dict) and
+                evidence.get("schema")=="matchstat-shared-detail-v1" and evidence.get("canonical_ready") is False and
+                evidence.get("provider_id")==claim["provider_id"] and evidence.get("candidate_sha256")==claim["candidate_sha256"] and
+                evidence.get("receipt_sha256")==h.digest(claim) and evidence.get("raw_body_sha256")==raw_sha,"detail_evidence_invalid")
+        return self._observe(leaf,claim,headers,raw_sha,evidence)
+
+    def _observe(self,leaf,claim,headers,raw_sha,evidence=None):
+        require(self.inflight==(leaf,h.digest(claim)) and isinstance(raw_sha,str) and re.fullmatch("[a-f0-9]{64}",raw_sha),"shared_inflight_mismatch")
         at=self.clock()
         quota=provider_headers(headers,at,self.proof,self.remaining,self.gateway)
-        self.writer.write(SHARED/"results"/leaf,{"schema":"matchstat-shared-quota-v1",
-                          "receipt_sha256":h.digest(claim),"raw_body_sha256":raw_sha,"quota":quota})
+        result={"schema":"matchstat-shared-quota-v1","kind":claim.get("kind","history"),
+                "receipt_sha256":h.digest(claim),"raw_body_sha256":raw_sha,"quota":quota}
+        if evidence is not None:
+            self.writer.write(detail_path(claim["provider_id"]),evidence)
+            result["artifact_sha256"]=h.digest(evidence)
+        self.writer.write(SHARED/"results"/leaf,result)
+        self.inflight=None
         self.remaining,self.gateway,self.latest=quota["remaining"],quota["gateway_free_remaining"],at
         return quota["remaining"]
 
+
+def detail_path(mid):
+    require(type(mid)is int and 0<mid<10**12,"invalid_native_detail_id")
+    return DETAIL_EVIDENCE/(str(mid)+".json")
+
+
+def verify_legacy_history(root):
+    """Old page reservations (including crashes yesterday) cannot be skipped at UTC midnight."""
+    root=Path(root)
+    for path in (root/h.PREFIX/"reservations").glob("*/*/*/page-*.json"):
+        claim=h.file_obj(root,path.relative_to(root))
+        league, day, page = claim["league"], h.parse_day(claim["day"]), claim["page"]
+        expected=h.receipt_path(h.parse_day(claim["utc_day"]),league,day,page)
+        require(path.relative_to(root)==expected and claim.get("schema")==h.SCHEMA,"legacy_history_claim_unreconciled")
+        artifact=h.page_path(league,day,page)
+        require((root/artifact).is_file() and not (root/artifact).is_symlink(),"legacy_history_claim_unreconciled")
+        stored=h.file_obj(root,artifact)
+        require(stored.get("receipt_path")==str(expected) and stored.get("receipt_sha256")==h.digest(claim)
+                and stored.get("raw_body_sha256") and stored.get("remaining") is not None,"legacy_history_claim_unreconciled")
 
 def main():
     import sys
