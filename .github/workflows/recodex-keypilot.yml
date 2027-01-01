@@ -1,4 +1,4 @@
-name: REcodeX isolated nine-key pilot
+name: REcodeX isolated six-history-key pilot
 on:
   workflow_dispatch:
     inputs:
@@ -8,11 +8,15 @@ on:
       owner_approval:
         type: string
         required: true
-        description: OWNER_APPROVED_RECODEX_NINE_KEY_PILOT after explicit approval
+        description: OWNER_APPROVED_RECODEX_SIX_HISTORY_KEY_PILOT after explicit approval
+      allocation_sha256:
+        type: string
+        required: true
+        description: Exact independently verified all-nine role allocation proof SHA256
       owner_attestation:
         type: string
         required: true
-        description: OWNER_ATTESTS_NINE_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE after explicit owner attestation
+        description: OWNER_ATTESTS_SIX_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE after explicit owner attestation
 permissions:
   contents: read
 concurrency:
@@ -20,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_KEY_PILOT_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_RECODEX_NINE_KEY_PILOT' && inputs.owner_attestation == 'OWNER_ATTESTS_NINE_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE'
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_KEY_PILOT_ENABLED == 'on' && vars.TTBT_SOURCE_RUNNER_ENABLED != 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_RECODEX_SIX_HISTORY_KEY_PILOT' && inputs.owner_attestation == 'OWNER_ATTESTS_SIX_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -28,6 +32,8 @@ jobs:
       APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
       OWNER_APPROVAL: ${{ inputs.owner_approval }}
       OWNER_ATTESTATION: ${{ inputs.owner_attestation }}
+      ALLOCATION_SHA256: ${{ inputs.allocation_sha256 }}
+      TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -40,19 +46,17 @@ jobs:
           source scripts/quiet.sh
           [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$APPROVED_MAIN_SHA" == "$GITHUB_SHA" && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" ]]
-          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_RECODEX_NINE_KEY_PILOT ]]
-          [[ "$OWNER_ATTESTATION" == OWNER_ATTESTS_NINE_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE ]]
+          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_RECODEX_SIX_HISTORY_KEY_PILOT ]]
+          [[ "$OWNER_ATTESTATION" == OWNER_ATTESTS_SIX_INDEPENDENT_BASIC_FREE_HARD50_NO_OVERAGE ]]
+          [[ "$ALLOCATION_SHA256" =~ ^[0-9a-f]{64}$ ]]
       - name: Read verified private state
         env:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh
-      - name: Validate nine distinct credentials and reserve one unique day per alias
+      - name: Validate six distinct credentials and reserve one unique day per alias
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
-          RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
-          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
           RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
           RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
           RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
@@ -68,13 +72,10 @@ jobs:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
           source scripts/quiet.sh
-          bash scripts/save-recodex.sh "Reserve isolated nine-key REcodeX pilot"
+          bash scripts/save-recodex.sh "Reserve isolated six-history-key REcodeX pilot"
       - name: Collect only explicit reserved days, stop on first failure
         if: steps.saved.outcome == 'success'
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
-          RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
-          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
           RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
           RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
           RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}

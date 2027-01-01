@@ -9,12 +9,16 @@ on:
       owner_approval:
         type: string
         required: true
-        description: Enter OWNER_APPROVED_RECODEX_HISTORY only after explicit owner approval
+        description: Enter OWNER_APPROVED_RECODEX_HISTORY_SIX_ROLE only after explicit owner approval
       key_alias:
         type: choice
         required: true
-        options: [RAPIDAPI_KEY, RAPIDAPI_KEY_B, RAPIDAPI_KEY_BT, RAPIDAPI_KEY_D, RAPIDAPI_KEY_HBTBT, RAPIDAPI_KEY_K, RAPIDAPI_KEY_L, RAPIDAPI_KEY_M, RAPIDAPI_KEY_TTTBT]
+        options: [RAPIDAPI_KEY_D, RAPIDAPI_KEY_HBTBT, RAPIDAPI_KEY_K, RAPIDAPI_KEY_L, RAPIDAPI_KEY_M, RAPIDAPI_KEY_TTTBT]
         description: Explicitly entitled, independently verified application binding only
+      allocation_sha256:
+        type: string
+        required: true
+        description: Exact independently verified all-nine role allocation proof SHA256
       max_calls:
         type: string
         required: true
@@ -28,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_HISTORY_ENABLED == 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_RECODEX_HISTORY'
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_RECODEX_HISTORY_ENABLED == 'on' && vars.TTBT_SOURCE_RUNNER_ENABLED != 'on' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_RECODEX_HISTORY_SIX_ROLE'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -37,6 +41,8 @@ jobs:
       OWNER_APPROVAL: ${{ inputs.owner_approval }}
       KEY_ALIAS: ${{ inputs.key_alias }}
       MAX_CALLS: ${{ inputs.max_calls }}
+      ALLOCATION_SHA256: ${{ inputs.allocation_sha256 }}
+      TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -49,11 +55,12 @@ jobs:
           source scripts/quiet.sh
           [[ "$APPROVED_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$APPROVED_MAIN_SHA" == "$GITHUB_SHA" && "$APPROVED_MAIN_SHA" == "$(git rev-parse HEAD)" ]]
-          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_RECODEX_HISTORY ]]
+          [[ "$OWNER_APPROVAL" == OWNER_APPROVED_RECODEX_HISTORY_SIX_ROLE ]]
           case "$KEY_ALIAS" in
-            RAPIDAPI_KEY|RAPIDAPI_KEY_B|RAPIDAPI_KEY_BT|RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
+            RAPIDAPI_KEY_D|RAPIDAPI_KEY_HBTBT|RAPIDAPI_KEY_K|RAPIDAPI_KEY_L|RAPIDAPI_KEY_M|RAPIDAPI_KEY_TTTBT) ;;
             *) exit 2 ;;
           esac
+          [[ "$ALLOCATION_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$MAX_CALLS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]
       - name: Read verified private state
         env:
