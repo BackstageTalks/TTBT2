@@ -99,7 +99,6 @@ jobs:
           TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
           DATA_REPO: ${{ vars.DATA_REPO }}
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
-          ASH_L: ${{ secrets.ASH_L }}
         run: |
           source scripts/quiet.sh
           bash scripts/reserve-source.sh apish
@@ -170,7 +169,6 @@ jobs:
           TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
           DATA_REPO: ${{ vars.DATA_REPO }}
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
-          TTD: ${{ secrets.TTD }}
         run: |
           source scripts/quiet.sh
           bash scripts/reserve-source.sh ttd

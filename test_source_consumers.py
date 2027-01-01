@@ -13,6 +13,9 @@ def proof(source="mov",observed=AT,reset=None,remaining=None):
         reset=(reset or (AT+dt.timedelta(days=1))).isoformat(),free_no_overage=True,
         all_billable_caps_verified=True,legacy_usage_reconciled=True,no_other_consumers=True)})
 class Reservation(unittest.TestCase):
+    def test_reservation_never_requires_provider_secret(self):
+        _,r=C.reserve({},proof(),"mov",None,["2027-01-01"],AT,"1",0)
+        self.assertEqual(r["fingerprint"],C.fingerprint("key"))
     def test_existing_used_and_pessimistic_claim(self):
         old,r=C.reserve({},proof(),"mov","key",["2026-12-31","2027-01-01"],AT,"1",9)
         self.assertEqual((r["before"],r["after"]),(9,11))

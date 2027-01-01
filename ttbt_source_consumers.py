@@ -38,7 +38,8 @@ def proof_record(proof,source,key,at):
         raise ValueError("unverified account proof")
     p=proof["accounts"][source]
     limit,cap,alias=CAPS[source]
-    if (p.get("alias")!=alias or p.get("fingerprint")!=fingerprint(key) or not key.strip()
+    if (p.get("alias")!=alias or not re.fullmatch("[0-9a-f]{64}",p.get("fingerprint",""))
+        or (key is not None and (not key.strip() or p["fingerprint"]!=fingerprint(key)))
         or not re.fullmatch("[0-9a-f]{64}",p.get("account_sha256",""))
         or p.get("free_no_overage") is not True or p.get("all_billable_caps_verified") is not True
         or p.get("legacy_usage_reconciled") is not True or p.get("no_other_consumers") is not True
@@ -171,8 +172,7 @@ def prepare(state,source,env=os.environ,clock=now):
     sha=env.get("GITHUB_SHA","")
     if not re.fullmatch("[0-9a-f]{40}",sha) or p.get("approved_main_sha")!=sha or env.get("TTBT_SOURCE_CONSUMERS_APPROVED_SHA")!=sha:
         raise ValueError("exact commit not approved")
-    key=env.get(CAPS[source][2],"")
-    updated,record=reserve(old,p,source,key,dates,at,env["GITHUB_RUN_ID"],legacy_used(state,source,at))
+    updated,record=reserve(old,p,source,None,dates,at,env["GITHUB_RUN_ID"],legacy_used(state,source,at))
     path=state/ROOT/"consumer-claims"/(source+"-"+record["run"]+".json")
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open("x",encoding="utf-8") as f:
