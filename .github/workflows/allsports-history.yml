@@ -33,6 +33,8 @@ jobs:
       DAYS: ${{ inputs.days }}
       CATEGORIES: ${{ inputs.categories }}
       MAX_CALLS: ${{ inputs.max_calls }}
+      ALLSPORTS_SHARED_CLIENT_ENABLED: ${{ vars.ALLSPORTS_SHARED_CLIENT_ENABLED }}
+      ALLSPORTS_SHARED_CLIENT_MIGRATION_READY: ${{ vars.ALLSPORTS_SHARED_CLIENT_MIGRATION_READY }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -48,6 +50,8 @@ jobs:
           bash scripts/read-state.sh
       - name: Plan the share of every key
         env:
+          ALLSPORTS_SHARED_QUOTA_PEPPER: ${{ secrets.ALLSPORTS_SHARED_QUOTA_PEPPER }}
+          ALLSPORTS_QUOTA_TOKEN_TTBT2: ${{ secrets.ALLSPORTS_QUOTA_TOKEN_TTBT2 }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
           RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
@@ -68,6 +72,8 @@ jobs:
           bash scripts/save-allsports.sh "Reserve AllSportsApi requests"
       - name: Collect
         env:
+          ALLSPORTS_SHARED_QUOTA_PEPPER: ${{ secrets.ALLSPORTS_SHARED_QUOTA_PEPPER }}
+          ALLSPORTS_QUOTA_TOKEN_TTBT2: ${{ secrets.ALLSPORTS_QUOTA_TOKEN_TTBT2 }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
           RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}

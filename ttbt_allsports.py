@@ -17,6 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener
 
 from sportsapi365_probe import NoRedirect
+from allsports_quota_client import AccountClient, Stop
 
 HOST = 'allsportsapi2.p.rapidapi.com'
 KEYS = ('RAPIDAPI_KEY_TTTBT', 'RAPIDAPI_KEY', 'RAPIDAPI_KEY_B', 'RAPIDAPI_KEY_BT', 'RAPIDAPI_KEY_D', 'RAPIDAPI_KEY_HBTBT',
@@ -138,7 +139,33 @@ def parse_quota(headers, now):
     return dict(status='observed', limit=limit, remaining=remaining, reset_at=int(now)+reset+1)
 
 
-def reserve(state, names, today, wanted, now):
+def shared_mode(env):
+    enabled = env.get('ALLSPORTS_SHARED_CLIENT_ENABLED', '')
+    ready = env.get('ALLSPORTS_SHARED_CLIENT_MIGRATION_READY', '')
+    if enabled in ('', 'off') and ready in ('', 'off'):
+        return False
+    if enabled == ready == 'on':
+        return True
+    raise Stop('shared_cutover_incomplete')
+
+
+def shared_credentials(env):
+    pepper = (env.get('ALLSPORTS_SHARED_QUOTA_PEPPER') or '').encode()
+    token = env.get('ALLSPORTS_QUOTA_TOKEN_TTBT2') or ''
+    if len(pepper) < 32 or len(token) < 32:
+        raise Stop('shared_credentials_missing')
+    return pepper, token
+
+
+def reserve(state, names, today, wanted, now, shared=False):
+    if shared:
+        # Local UTC cap remains conservative; central reserve precedes each GET.
+        used = usage(state, today)
+        planned = shares(names, used, wanted)
+        save_usage(state, today, {n: used.get(n, 0)+planned.get(n, 0) for n in {*used, *planned}})
+        (state/ROOT/'reservation.json').write_text(json.dumps(dict(day=today, shares=planned,
+                    mode='shared')), encoding='utf8')
+        return planned
     used = usage(state, today)
     records = provider_state(state)
     planned = shares(names, used, wanted, {n: provider_room(records.get(n), now) for n in names})
@@ -182,7 +209,62 @@ def fetch(opener, key, day, category, clock):
         return [compact(e) for e in events], quota
 
 
+def collect_shared(state, todo, env, today, opener, pause, clock):
+    pepper, token = shared_credentials(env)
+    reservation = json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))
+    keys, used = accounts(env), usage(state, today)
+    left = reservation.get('shares')
+    if (reservation.get('mode') != 'shared' or reservation.get('day') != today
+            or not isinstance(left, dict) or any(k not in keys or type(n) is not int
+            or not 1 <= n <= DAILY-KEEP or not n <= used.get(k, 0) <= DAILY-KEEP
+            for k, n in left.items())):
+        raise Stop('invalid_shared_plan')
+    left = dict(left)
+    # Consume the plan before any transport. Existing workflow persists the
+    # pessimistic usage before collection; retain uncertainty after a crash.
+    (state/ROOT/'reservation.json').write_text(json.dumps(dict(day=today, shares={},
+                mode='shared')), encoding='utf8')
+    report = dict(day=today, started=clock().isoformat(), mode='shared',
+                  attempts={}, stored=0, rows=0, empty=[], failed=[], stopped=False)
+    clients = {n: AccountClient('TTBT2', n, keys[n], pepper, token, enabled=True,
+                               opener=opener) for n in left}
+    names = list(left)
+    for day, category in todo:
+        while names and left[names[0]] <= 0:
+            names.pop(0)
+        if not names or clock().date().isoformat() != today:
+            break
+        name = names[0]
+        left[name] -= 1
+        report['attempts'][name] = report['attempts'].get(name, 0)+1
+        y, m, d = day.split('-')
+        try:
+            status, raw = clients[name].get(
+                f'/api/table-tennis/category/{category}/events/{int(d)}/{int(m)}/{y}')
+            events = [] if status == 204 else json.loads(raw).get('events')
+            if not isinstance(events, list):
+                raise ValueError('invalid_response')
+            rows = [compact(e) for e in events]
+        except Exception:
+            report['stopped'] = True
+            report['failed'].append([day, category, 'shared_attempt_stopped'])
+            break
+        if not rows:
+            report['empty'].append([day, category])
+        path = target(state, day, category)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(gzip.compress(json.dumps(rows, ensure_ascii=False).encode(), mtime=0))
+        report['stored'] += 1
+        report['rows'] += len(rows)
+        pause(1.1)
+    return report
+
+
 def collect(state, todo, env, today, opener=None, pause=time.sleep, clock=lambda: dt.datetime.now(dt.timezone.utc)):
+    if shared_mode(env):
+        return collect_shared(state, todo, env, today, opener, pause, clock)
+    if json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8')).get('mode') == 'shared':
+        raise Stop('shared_reservation_requires_cutover')
     keys, used = accounts(env), usage(state, today)
     # The reservation put the planned share of every key into usage.json already.
     reservation = json.loads((state/ROOT/'reservation.json').read_text(encoding='utf8'))
@@ -306,14 +388,20 @@ def main(argv=None, env=os.environ, state=Path('state')):
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     todo, folder = plan(state, days, categories, args.max_calls), state/ROOT
     if args.step == 'reserve':
-        reserve(state, accounts(env), today, len(todo), dt.datetime.now(dt.timezone.utc).timestamp())
+        shared = shared_mode(env)
+        if shared:
+            shared_credentials(env)
+        elif (folder/'reservation.json').exists() and json.loads(
+                (folder/'reservation.json').read_text(encoding='utf8')).get('mode') == 'shared':
+            raise Stop('shared_cutover_requires_manual_rollback')
+        reserve(state, accounts(env), today, len(todo), dt.datetime.now(dt.timezone.utc).timestamp(), shared=shared)
         return 0
     if json.loads((folder/'reservation.json').read_text(encoding='utf8'))['day'] != today:
         raise ValueError('old reservation')
     report = collect(state, todo, env, today)
     report['check'] = check(state)
     (folder/'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf8')
-    return int(not report['stored'] and bool(todo))
+    return int(report.get('stopped', False) or (not report['stored'] and bool(todo)))
 
 
 if __name__ == '__main__':
