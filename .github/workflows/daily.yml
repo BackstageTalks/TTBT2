@@ -56,6 +56,8 @@ jobs:
       - name: Refresh official Elite results and schedule
         if: steps.plan.outputs.active == 'true'
         id: official
+        env:
+          TTBT_OFFICIAL_DAILY_CACHE: ${{ vars.TTBT_OFFICIAL_DAILY_CACHE }}
         run: |
           source scripts/quiet.sh
           mkdir official-html

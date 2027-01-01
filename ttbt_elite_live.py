@@ -285,7 +285,7 @@ def refresh(root,temp,now):
         raise
     stage = "INGEST"
     try:
-        ingest(root,temp,quarantine=quarantined,fresh_if_quarantined_since=now)
+        result_cards=ingest(root,temp,quarantine=quarantined,fresh_if_quarantined_since=now)
     except NoFreshSchedule:
         diagnostic("FAILED","NO_FRESH_SCHEDULE")
         raise
@@ -297,6 +297,9 @@ def refresh(root,temp,now):
         return "PARTIAL_CONFLICT"
     else:
         diagnostic("COMPLETE","OK")
+        from ttbt_schedule_receipt import enabled,make
+        if enabled(os.environ):
+            make(root,temp,result_cards,now,dt.datetime.now(UTC),visited)
         return "COMPLETE"
 
 
