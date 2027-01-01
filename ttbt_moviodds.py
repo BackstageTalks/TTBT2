@@ -157,8 +157,13 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     if not failed and enabled:
         covered={k:{field:p[field] for field in ("league","start","ids")}
                  for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)}
-        from ttbt_source_bindings import LABELS,record_mov
-        covered={uid:p for uid,p in covered.items() if p["league"] in LABELS}
+        from ttbt_source_bindings import LABELS,record_mov,issuance_proof
+        pinned={}
+        for uid,p in covered.items():
+            if p["league"] not in LABELS:continue
+            try:pinned[uid]=dict(p,issuance_sha256=issuance_proof(ledger[uid]))
+            except (KeyError,ValueError,TypeError):continue
+        covered=pinned
         marker=Path(os.environ["RUNNER_TEMP"])/"mov-covered.json"
         completed=clock()
         snapshot=dict(schema=2,run=os.environ["GITHUB_RUN_ID"],

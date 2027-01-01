@@ -33,7 +33,7 @@ def headers():
         for suffix,val in zip(('limit','remaining','reset'),vals):h[prefix+suffix]=str(val)
     return h
 import tempfile
-from ttbt_source_bindings import record_mov,record_apish,OBS,exact_binding
+from ttbt_source_bindings import record_mov,record_apish,OBS,exact_binding,issuance_proof
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -55,10 +55,10 @@ class Tests(unittest.TestCase):
         claim=r.load(self.root/r.ROOT/"claims"/path.name)
         out=r.load(self.root/path)
         ledger=r.load(self.root/self.root_ledger)
-        if r.reconcile_outcome(ledger,claim,out,at,path.name):
+        if r.reconcile_outcome(ledger,claim,out,at,path.name,self.root):
             self.write(self.root_ledger,ledger)
     def marker(self,covered=("x",),observed=AT,run=None):
-        return dict(schema=2,run=run or self.env["GITHUB_RUN_ID"],league={k:{field:self.p[field] for field in ("league","start","ids")} for k in covered},
+        return dict(schema=2,run=run or self.env["GITHUB_RUN_ID"],league={k:dict({field:self.p[field] for field in ("league","start","ids")},issuance_sha256=issuance_proof(self.p)) for k in covered},
                     elite={},days=[DAY],started=observed.isoformat(),at=observed.isoformat())
     def row(self,event=19,ids=(22,33),status="inprogress"):
         return [event,self.p["start"],"Test One","Test Two","Czech Liga Pro Czech Republic",status,
@@ -221,6 +221,68 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.collect(self.root,self,self.env,marker,lambda:AT,op)
         self.assertEqual(op.calls,[])
+    def saved_final_without_settlement(self):
+        marker=self.setup_witnesses()
+        with patch.object(self,"settle",return_value=None):
+            self.assertEqual(self.run_case(marker),1)
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+        return marker
+
+    def test_provider_free_replay_after_lost_ledger_write(self):
+        marker=self.saved_final_without_settlement()
+        with patch.object(r,"build_opener",side_effect=AssertionError("replay may not open transport")):
+            r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+        p=r.load(self.root/self.root_ledger)["x"]
+        self.assertEqual(p["score"],[3,0])
+        self.assertEqual(p["settled"],(AT+timedelta(minutes=1)).isoformat())
+        self.assertEqual(p["recodex_observed"],AT.isoformat())
+        self.assertEqual(p["issued"],self.p["issued"])
+        before=(self.root/self.root_ledger).read_bytes()
+        r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=2))
+        self.assertEqual(before,(self.root/self.root_ledger).read_bytes())
+
+    def test_replay_changed_issued_time_or_prediction_holds(self):
+        marker=self.saved_final_without_settlement()
+        for changes in (dict(issued=(AT-timedelta(hours=2)).isoformat()),dict(probability=0.95),
+                        dict(players=["Other One","Test Two"]),dict(ids=["23","33"]),dict(start=(AT-timedelta(minutes=91)).isoformat())):
+            self.write(self.root_ledger,{"x":dict(self.p,**changes)})
+            before=(self.root/self.root_ledger).read_bytes()
+            r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+            self.assertEqual(before,(self.root/self.root_ledger).read_bytes())
+
+    def test_replay_no_overwrite_of_terminal_or_excluded(self):
+        self.saved_final_without_settlement()
+        for changes in (dict(score=[0,3],settled=AT.isoformat()),dict(excluded=True)):
+            self.write(self.root_ledger,{"x":dict(self.p,**changes)})
+            before=(self.root/self.root_ledger).read_bytes()
+            r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+            self.assertEqual(before,(self.root/self.root_ledger).read_bytes())
+
+    def test_replay_tampered_result_and_missing_original_witness_hold(self):
+        self.saved_final_without_settlement()
+        path=next((self.root/r.ROOT/"outcomes").glob("*.json"))
+        before=path.read_bytes();packet=r.load(path);packet["receipts"][0]["candidate_score"]=[0,3]
+        path.write_text(json.dumps(packet))
+        r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+        path.write_bytes(before)
+        prior=next(p for p in (self.root/OBS).glob("mov-*.json") if r.load(p)["run"]=="1")
+        prior.unlink()
+        r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+
+    def test_replay_second_unknown_claim_holds(self):
+        self.saved_final_without_settlement()
+        original=r.load(next((self.root/r.ROOT/"claims").glob("*.json")))
+        self.write(r.ROOT/"claims"/"second.json",dict(original,run="999"))
+        r.replay_saved(self.root,self,lambda:AT+timedelta(minutes=1))
+        self.assertIsNone(r.load(self.root/self.root_ledger)["x"]["score"])
+
+    def test_replay_from_collect_makes_no_repeat_provider_call(self):
+        marker=self.saved_final_without_settlement()
+        self.assertEqual(self.run_case(marker),0)
+        self.assertEqual(r.load(self.root/self.root_ledger)["x"]["score"],[3,0])
+
     def test_real_mov_marker_persisted(self):
         import ttbt_moviodds as mov
         self.write(self.root_ledger,{"x":self.p})

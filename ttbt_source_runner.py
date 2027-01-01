@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 from moviodds_probe import URL as MOV_URL, rows as mov_rows, MAX_BYTES as MOV_MAX
 from ttbt_apish import compact as ash_compact
 from ttbt_leagues import complete as legal, same as same_name, tokens
-from ttbt_source_bindings import observations,validate_apish,LABELS
+from ttbt_source_bindings import observations,validate_apish,issuance_proof,LABELS
 from ttbt_allsports import compact as ra_compact
 from sportsapi365_probe import NoRedirect
 from ttbt_source_plan import _plan, utc, role_allowed, ALIASES
@@ -79,6 +79,15 @@ def native_rows(events,source,day,category=None):
             if type(event_id)is int: bad.add(str(event_id))
     return {i:r for i,r in out.items() if i not in bad},bad
 
+def legal_native_card(card):
+    try:
+        score,points=card["score"],card["points"]
+        return (isinstance(score,list) and len(score)==2 and all(type(v)is int for v in score)
+                and isinstance(points,list)
+                and all(isinstance(row,list) and len(row)==2 and all(type(v)is int for v in row) for row in points)
+                and legal(score,points))
+    except (KeyError,ValueError,TypeError):return False
+
 def evaluate(snapshot,claim,cards,bad,at):
     """Use only supplied independently verified bindings; never fuzzy-settle.
     A candidate final is a shadow result and never writes an issued pick.
@@ -105,7 +114,7 @@ def evaluate(snapshot,claim,cards,bad,at):
                         and card["league"]==b.get("provider_league") and
                         (card["league"]==NAMES[p["league"]] if source=="recodex" else card["league"]==NAMES[p["league"]]+(" Poland" if p["league"]=="elite" else " Ukraine" if p["league"]=="setka" else " Czech Republic")) and
                         card["players"]==b.get("ordered_provider_players") and b.get("sides") in ([0,1],[1,0])
-                        and legal(card["score"],card.get("points",[]))
+                        and legal_native_card(card)
                         and all(same_name(tokens(p["players"][i]),tokens(card["names"][j])) for i,j in enumerate(b["sides"]))
                         and not any(c["id"]!=event and c["league"]==card["league"] and c["start"]==card["start"]
                                     and set(c["players"])==set(card["players"]) for c in cards.values()))
@@ -171,7 +180,7 @@ class Writer:
         outcome=load(self.root/path)
         ledger_path=self.root/"leagues/ledger.json"
         ledger=load(ledger_path)
-        if not reconcile_outcome(ledger,claim,outcome,at,path.name):
+        if not reconcile_outcome(ledger,claim,outcome,at,path.name,self.root):
             return
         encoded=json.dumps(ledger,ensure_ascii=False,indent=1)
         ledger_path.write_text(encoded,encoding="utf8")
@@ -319,12 +328,14 @@ def marker_proof(marker,uid,p,at):
     try:
         if not (marker["schema"]==2 and isinstance(marker["league"],dict)
                 and marker["elite"]=={} and uid in marker["league"]
-                and target_proof(uid,marker["league"][uid])==target_proof(uid,p)):
+                and target_proof(uid,marker["league"][uid])==target_proof(uid,p)
+                and marker["league"][uid].get("issuance_sha256")==issuance_proof(p)):
             return None
         proof=dict(schema=2,id=uid,league=p["league"],source="mov",status="unresolved",
                    observed=utc(marker["at"]).isoformat(),started=utc(marker["started"]).isoformat(),
                    target_start=utc(p["start"]).isoformat(),target_sha256=target_proof(uid,p),
-                   run=marker["run"],complete_days=marker["days"],mov_snapshot_sha256=digest(marker))
+                   run=marker["run"],complete_days=marker["days"],mov_snapshot_sha256=digest(marker),
+                   issuance_sha256=issuance_proof(p))
         return proof if valid_mov_proof(proof,uid,p,at) else None
     except (Stop,ValueError,TypeError,KeyError,AttributeError):return None
 
@@ -373,6 +384,8 @@ def claim_bindings(claim,picks,ledger,at):
         packet=claim.get("apish_proofs",{}).get(uid,{})
         m=claim.get("mov_proofs",{}).get(uid,{})
         if (claim.get("target_proofs",{}).get(uid)!=target_proof(uid,p)
+                or claim.get("issuance_proofs",{}).get(uid)!=issuance_proof(p)
+                or m.get("issuance_sha256")!=issuance_proof(p)
                 or not valid_mov_proof(m,uid,p,at)):continue
         b=validate_apish(packet,uid,p,ledger,at)
         if b is None or utc(m["observed"])>utc(packet["started"]) or utc(packet["observed"])>utc(claim["reserved"]):
@@ -385,17 +398,42 @@ def claim_bindings(claim,picks,ledger,at):
     return [p for p in bound if counts[p["bindings"]["recodex"]["event"]]==1]
 
 
-def reconcile_outcome(ledger,claim,outcome,at,evidence_name):
+def valid_outcome_checksum(outcome):
+    value=outcome.get("outcome_sha256")
+    return isinstance(value,str) and value==digest({k:v for k,v in outcome.items() if k!="outcome_sha256"})
+
+def reconcile_outcome(ledger,claim,outcome,at,evidence_name,root):
     """Pure ledger delta, no changes to issued fields. Candidate receipts
     become canonical only after their exact independent identity is verified.
     """
-    if (outcome.get("status")!="complete" or claim.get("source")!="recodex"
-            or outcome.get("claim_sha256")!=digest(claim)):return 0
+    if (outcome.get("status")!="complete" or not valid_outcome_checksum(outcome)
+            or claim.get("source")!="recodex" or claim.get("category")!=1369
+            or claim.get("alias")!=LIVE["czech"]
+            or claim.get("schema")!="tt-orchestration-claim-v2"
+            or outcome.get("claim_sha256")!=digest(claim)
+            or evidence_name!=digest([claim["run"],"recodex",claim["day"],claim["category"]])+".json"):return 0
     picks=[dict(p,id=uid,league={"Czech Liga Pro":"czech","TT Cup":"ttcup"}[p["league"]])
            for uid,p in ledger.items() if uid in claim["targets"] and p["league"] in LABELS
            and p["score"] is None and not p.get("excluded") and not p.get("shadow")
            and dt.timedelta(minutes=75)<=at-utc(p["start"])<=dt.timedelta(days=3)]
     bound=claim_bindings(claim,picks,ledger,at)
+    if not bound:return 0
+    # A second claim of the same target, even one whose response is unknown,
+    # invalidates automatic settlement; never choose between billed attempts.
+    counts={}
+    for f in (root/ROOT/"claims").glob("*.json"):
+        c=load(f)
+        if c.get("source")=="recodex":
+            for uid in set(c.get("targets",[])):counts[uid]=counts.get(uid,0)+1
+    bound=[p for p in bound if counts.get(p["id"])==1]
+    packets=list(observations(root,at))
+    # Exact original observations must still exist in the private receipt
+    # archive. A reconstructed or changed marker/packet can never settle.
+    bound=[p for p in bound if any(x==claim["apish_proofs"][p["id"]] for x in packets)
+           and any(x["source"]=="mov" and x.get("marker",{}).get("run")==x["run"]
+                   and x.get("marker",{}).get("at")==x["observed"]
+                   and marker_proof(x["marker"],p["id"],p,at)==claim["mov_proofs"][p["id"]]
+                   for x in packets)]
     if not bound:return 0
     cards=outcome["source_candidates"]
     narrowed=dict(claim,targets=[p["id"] for p in bound])
@@ -409,6 +447,7 @@ def reconcile_outcome(ledger,claim,outcome,at,evidence_name):
         if (old.get("status")!="final" or old.get("event")!=r["event"]
                 or old.get("candidate_score")!=r["candidate_score"]
                 or old.get("target_sha256")!=target_proof(uid,ledger[uid])
+                or old.get("issuance_sha256")!=issuance_proof(ledger[uid])
                 or not utc(claim["reserved"])<=utc(old["observed"])<=at):continue
         p=ledger[uid]
         # Check once more against any settlement already applied in this batch.
@@ -421,9 +460,47 @@ def reconcile_outcome(ledger,claim,outcome,at,evidence_name):
     return count
 
 
+def replay_saved(root,writer,clock=now):
+    """Only a previously persisted, independently verified final candidate
+    may be replayed. A lost ledger write never becomes another billed request.
+    Scan small, recent matching claims before reading their result files.
+    """
+    writer.refresh()
+    path=root/"leagues/ledger.json"
+    if not path.exists():return
+    ledger=load(path)
+    at=clock()
+    active={uid for uid,p in ledger.items() if p.get("score") is None
+            and not p.get("excluded") and not p.get("shadow") and p.get("league") in LABELS
+            and dt.timedelta(minutes=75)<=at-utc(p["start"])<=dt.timedelta(days=3)}
+    if not active:return
+    candidates=[]; counts={}
+    for f in sorted((root/ROOT/"claims").glob("*.json")):
+        claim=load(f)
+        if (claim.get("source")!="recodex" or not set(claim.get("targets",[]))&active
+                or not claim.get("issuance_proofs")):continue
+        if not dt.timedelta(0)<=at-utc(claim["reserved"])<=dt.timedelta(days=3):continue
+        out=ROOT/"outcomes"/f.name
+        if not (root/out).exists():continue
+        outcome=load(root/out)
+        if (outcome.get("status")!="complete" or not valid_outcome_checksum(outcome)
+                or outcome.get("claim_sha256")!=digest(claim)):continue
+        finals={r.get("id") for r in outcome.get("receipts",[]) if r.get("id") in active and r.get("status")=="final"}
+        if not finals:continue
+        candidates.append((out,finals))
+        for uid in finals:counts[uid]=counts.get(uid,0)+1
+    for out,finals in candidates:
+        # Multiple competing receipts for an open target are not arbitrated.
+        if any(counts[uid]!=1 for uid in finals):continue
+        # The writer fetches latest state, revalidates the *same* claim/result
+        # and all issuance/identity proofs, and refuses a non-fast-forward.
+        # Neither the source observation nor the issued time is reconstructed.
+        writer.settle(out,clock())
+
+
 def collect(root,writer,env,covered,clock=now,opener=None):
     opener=opener or build_opener(NoRedirect())
-    writer.refresh()
+    replay_saved(root,writer,clock)
     path=root/"leagues/ledger.json"
     ledger=load(path) if path.exists() else {}
     at=clock()
@@ -457,6 +534,7 @@ def collect(root,writer,env,covered,clock=now,opener=None):
         name=digest([env["GITHUB_RUN_ID"],"recodex",a["day"],a["category"]])+".json"
         claim=dict(a,alias=alias,run=env["GITHUB_RUN_ID"],reserved=at.isoformat(),schema="tt-orchestration-claim-v2",
                    target_proofs={uid:target_proof(uid,ledger[uid]) for uid in targets},
+                   issuance_proofs={uid:issuance_proof(ledger[uid]) for uid in targets},
                    mov_proofs={uid:witnessed[uid][2] for uid in targets},
                    apish_proofs={uid:witnessed[uid][0] for uid in targets})
         # Exact branch and local account admission are revalidated before the
@@ -469,6 +547,7 @@ def collect(root,writer,env,covered,clock=now,opener=None):
                    for f in (root/ROOT/"claims").glob("*.json")):return False
             return all(uid in latest and latest[uid]["score"] is None and not latest[uid].get("excluded")
                        and target_proof(uid,latest[uid])==claim["target_proofs"][uid]
+                       and issuance_proof(latest[uid])==claim["issuance_proofs"][uid]
                        and validate_apish(claim["apish_proofs"][uid],uid,latest[uid],latest,clock())
                        for uid in targets)
         writer.write(ROOT/"claims"/name,claim,before_append=admit)
@@ -511,11 +590,14 @@ def collect(root,writer,env,covered,clock=now,opener=None):
             if not any(r["id"]==uid for r in evidence):
                 p=next(x for x in picks if x["id"]==uid)
                 evidence.append(dict(id=uid,league=p["league"],source="recodex",status="conflict",observed=stamp.isoformat()))
-        for r in evidence:r["target_sha256"]=claim["target_proofs"][r["id"]]
+        for r in evidence:
+            r["target_sha256"]=claim["target_proofs"][r["id"]]
+            r["issuance_sha256"]=claim["issuance_proofs"][r["id"]]
         proof["end"]=clock().timestamp()
         out=ROOT/"outcomes"/name
-        writer.write(out,dict(status="complete",canonical_ready=False,quota=proof,
-                     claim_sha256=digest(claim),receipts=evidence,source_candidates=cards,bad=sorted(bad)))
+        packet=dict(status="complete",canonical_ready=False,quota=proof,
+                    claim_sha256=digest(claim),receipts=evidence,source_candidates=cards,bad=sorted(bad))
+        writer.write(out,dict(packet,outcome_sha256=digest(packet)))
         if any(r["status"]=="final" for r in evidence):outcomes.append(out)
     # Durable evidence first, then compare-and-set only exact open ledger rows.
     # No provider retry even if this separate local/remote settlement fails.
@@ -527,9 +609,12 @@ def main():
     require(env.get("GITHUB_REF")=="refs/heads/main" and env.get("GITHUB_REPOSITORY")=="BackstageTalks/TTBT2"
             and env.get("DATA_REPO","").lower()=="backstagetalks/ttbt" and env.get("GITHUB_RUN_ATTEMPT")=="1","guard")
     marker=Path(env["RUNNER_TEMP"])/"mov-covered.json"
-    if not marker.exists() or not load(marker):return
     root=Path("state")
-    collect(root,Writer(root,env),env,load(marker))
+    writer=Writer(root,env)
+    if not marker.exists() or not load(marker):
+        replay_saved(root,writer)
+        return
+    collect(root,writer,env,load(marker))
 
 
 if __name__=="__main__":

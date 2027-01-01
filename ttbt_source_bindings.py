@@ -33,6 +33,18 @@ def target_proof(uid,p):
         raise ValueError("invalid identity")
     return digest([uid,league,utc(p["start"]).isoformat(),ids])
 
+def issuance_proof(p):
+    """Pin the complete issued record, apart from settlement-only fields and
+    adapter keys. Even a reissue with the same native pair/start must HOLD.
+    """
+    fields={k:v for k,v in p.items() if k not in
+            {"id","bindings","score","settled","result_start","moviodds","last_live",
+             "recodex","recodex_observed","recodex_evidence"}}
+    fields["league"]=NAMES.get(fields["league"],fields["league"])
+    fields["start"]=utc(fields["start"]).isoformat()
+    fields["issued"]=utc(fields["issued"]).isoformat()
+    return digest(fields)
+
 def native_id(value):
     if type(value) is int and value>0:return str(value)
     if isinstance(value,str) and re.fullmatch(r"[1-9][0-9]*",value):return value
@@ -120,7 +132,7 @@ def record_apish(root,run,day,started,observed,rows,ledger):
             if b is None:continue
             raw=next(row for row in rows if native_id(row[0])==b["event"])
             if raw[5] not in ("notstarted","inprogress","interrupted"):continue
-            targets[uid]=dict(target_sha256=target_proof(uid,p),binding=b,row=raw)
+            targets[uid]=dict(target_sha256=target_proof(uid,p),issuance_sha256=issuance_proof(p),binding=b,row=raw)
         except (KeyError,ValueError,TypeError,StopIteration,IndexError):continue
     if not targets:return
     return save(root,dict(schema=1,source="apish",run=run,day=day,
@@ -153,7 +165,7 @@ def validate_apish(packet,uid,p,ledger,at):
                 and re.fullmatch(r"[a-f0-9]{64}",packet["snapshot_sha256"])):
             return None
         proof=packet["targets"][uid]
-        if proof["target_sha256"]!=target_proof(uid,p):return None
+        if proof["target_sha256"]!=target_proof(uid,p) or proof.get("issuance_sha256")!=issuance_proof(p):return None
         row=proof["row"]
         if row[5] not in ("notstarted","inprogress","interrupted"):return None
         b=exact_binding(uid,p,ledger,[row])

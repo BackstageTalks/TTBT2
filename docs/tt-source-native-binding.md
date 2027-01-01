@@ -28,6 +28,13 @@ compare-and-set settlement, removing ambiguity before applying only score,
 settled, result_start and source provenance fields. No old settled score or issued
 field changes. The state commit is non-force and not rebased on a ledger conflict.
 Changing an existing open pick's identity does not create a new paid retry.
+A complete final receipt is content-checksummed and pins the whole issuance
+record as well as native identity. If the later ledger write is interrupted, the
+next ordinary supplement can replay the already persisted candidate with exact
+original MOV/API.SH observations and the same latest-ledger CAS, even with no
+new MOV marker. No transport is needed; changed/reissued/terminal/invalid or
+competing receipts never settle. The original source observation time is kept
+separate from the later recovery settlement time.
 The later ordinary board projection reads the settled row. Report first-final
 arrival <=60 minutes separately from eventual ledger settlement; +75 minute
 fallback cannot improve the former.
