@@ -21,6 +21,29 @@ INVENTORY = Path("docs/tdb-gap-inventory-20270101.json")
 STATUS = sap.STATUS
 ROUTES = tuple(f"/api/schedule/{DAY}?timezoneName=UTC&page={n}" for n in (1, 2))
 
+def regular_final(row, scores):
+    status = sap.obj(row.get("status"))
+    if status.get("type") != "finished":
+        return False
+    if "code" in status and status["code"] != 100:
+        return False
+    for field in ("description", "reason"):
+        if field in status and status[field] is not None:
+            value = status[field]
+            if not isinstance(value, str) or value.strip().casefold() not in (
+                    "ended", "finished", "full time", "completed"):
+                return False
+    score = tuple(s.get("current") for s in scores)
+    if not all(sap.number(v) for v in score) or max(score) != 3 or min(score) >= 3:
+        return False
+    winner = 0 if score[0] == 3 else 1
+    if "winnerCode" in row and (type(row["winnerCode"]) is not int or row["winnerCode"] != winner + 1):
+        return False
+    n = sum(score)
+    points = tuple(tuple(s.get(f"period{i}") for s in scores) for i in range(1, n+1))
+    # A best-of-five match cannot contain any set after the third winning set.
+    return sap.valid_scores(score, points) and points[-1][winner] > points[-1][1-winner]
+
 def adapt(rows):
     """Filter the documented Elite tournament; preserve namespace and ordering."""
     out, seen, identities = [], set(), set()
@@ -53,8 +76,8 @@ def adapt(rows):
         identity = (time, tuple(sorted(names)))
         sap.need(identity not in identities, "duplicate_identity")
         identities.add(identity)
-        status = sap.obj(row.get("status")).get("type")
         scores = [sap.obj(row.get(s+"Score")) for s in ("home", "away")]
+        status = "finished" if regular_final(row, scores) else "unusable"
         def convert(score):
             return {"current": score.get("current"), **{
                 f"period_{n}": score.get(f"period{n}") for n in range(1,8)}}
@@ -78,11 +101,24 @@ def execute(refs, key, report, request, now):
     budget = sap.Budget(key, fixed_request, now, report, cap=ATTEMPTS)
     report["status"] = "stopped"
     rows = []
+    declared_pages = None
     try:
         budget.call(STATUS)
         for page, route in enumerate(ROUTES, 1):
             payload = budget.call(route)
             batch, more, explicit = sap.page_events(payload, page)
+            flags = [payload[k] for k in ("hasMore", "has_more") if k in payload]
+            if "totalPages" in payload:
+                total = payload["totalPages"]
+                sap.need(declared_pages is None or total == declared_pages, "page_metadata_conflict")
+                sap.need(total <= len(ROUTES), "page_cap_insufficient")
+                declared_pages = total
+                flags.append(total > page)
+            elif declared_pages is not None:
+                flags.append(declared_pages > page)
+            sap.need(not flags or all(flag == flags[0] for flag in flags),
+                     "page_metadata_conflict")
+            sap.need(not flags or more == flags[0], "page_metadata_conflict")
             rows.extend(batch)
             report["pages"] = page
             report["pagination_metadata_present"] = explicit
