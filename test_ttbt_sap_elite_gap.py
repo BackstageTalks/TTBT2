@@ -90,6 +90,48 @@ class Tests(unittest.TestCase):
         out,calls=self.run_probe([{"events":[event(11,STAMP),e]}])
         self.assertEqual(out["counts"]["unusable"],1)
         self.assertEqual(out["counts"]["gaps_remaining_if_approved"],1)
+    def test_post_clinch_set_unusable(self):
+        e=event(12,STAMP2)
+        e["homeScore"]["period4"]=5;e["awayScore"]["period4"]=11
+        e["awayScore"]["current"]=1
+        out,calls=self.run_probe([{"events":[event(11,STAMP),e]}])
+        self.assertEqual(out["counts"]["unusable"],1)
+        self.assertEqual(out["counts"]["gaps_remaining_if_approved"],1)
+    def test_explicit_abandonment_code_or_reason_unusable(self):
+        for status in ({"type":"finished","description":"Retired","code":100},
+                       {"type":"finished","reason":"Walkover"},
+                       {"type":"finished","code":80},
+                       {"type":"finished","description":"Abandoned"}):
+            with self.subTest(status=status):
+                e=event(12,STAMP2);e["status"]=status
+                out,calls=self.run_probe([{"events":[event(11,STAMP),e]}])
+                self.assertEqual(out["counts"]["unusable"],1)
+                self.assertEqual(out["counts"]["gaps_remaining_if_approved"],1)
+    def test_wrong_winner_code_unusable(self):
+        e=event(12,STAMP2);e["winnerCode"]=2
+        out,calls=self.run_probe([{"events":[event(11,STAMP),e]}])
+        self.assertEqual(out["counts"]["unusable"],1)
+    def test_explicit_ended_and_winner_accepted(self):
+        e=event(12,STAMP2);e["status"]={"type":"finished","code":100,"description":"Ended"}
+        e["winnerCode"]=1
+        out,calls=self.run_probe([{"events":[event(11,STAMP),e]}])
+        self.assertEqual(out["counts"]["anchored_gap_candidates"],1)
+    def test_contradictory_pagination_no_second_page(self):
+        for page in ({"events":[],"hasMore":True,"has_more":False},
+                     {"events":[],"has_more":True,"totalPages":1}):
+            with self.subTest(page=page):
+                out,calls=self.run_probe([page])
+                self.assertEqual(out["reason"],"page_metadata_conflict")
+                self.assertEqual(len(calls),2)
+    def test_total_pages_change_rejected(self):
+        out,calls=self.run_probe([{"events":[],"totalPages":2},{"events":[],"totalPages":3}])
+        self.assertEqual(len(calls),3)
+        self.assertEqual(out["reason"],"page_metadata_conflict")
+        self.assertNotIn("counts",out)
+    def test_known_more_than_two_pages_stops_early(self):
+        out,calls=self.run_probe([{"events":[],"totalPages":3}])
+        self.assertEqual(len(calls),2)
+        self.assertEqual(out["reason"],"page_cap_insufficient")
     def test_default_off_and_old_approval(self):
         self.assertFalse(g.allowed({}))
         e=dict(GITHUB_REPOSITORY="BackstageTalks/TTBT2",GITHUB_REF="refs/heads/main",
