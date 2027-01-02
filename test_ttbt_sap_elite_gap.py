@@ -153,6 +153,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(capture[0]["official_match_id"],"2")
         self.assertEqual(capture[0]["source_event_id"],12)
         self.assertEqual(capture[0]["source_player_ids"],[101,102])
+        self.assertEqual(capture[0]["player_anchor_witnesses"],[{"official_anchor_match_id":"1","source_anchor_event_id":11,"utc":STAMP.isoformat()}]*2)
         self.assertTrue(capture[0]["reversed"])
         self.assertEqual(capture[0]["points"],[list(x) for x in POINTS])
         artifact,manifest=g.proof(capture,report,"a"*40)
@@ -176,6 +177,8 @@ class Tests(unittest.TestCase):
         g.execute([ref(1,STAMP,POINTS),ref(2,STAMP2,None),third],"mock",report,request,
                   lambda:NOW,capture=capture)
         self.assertEqual(report["counts"]["artifact_held_conflicting_player"],1)
+        self.assertEqual(report["counts"]["artifact_candidate_rows"],0)
+        self.assertEqual(report["counts"]["gaps_remaining_if_approved"],1)
         self.assertEqual(capture,[])
     def test_candidate_cas_hash_and_concurrent_failure(self):
         import subprocess, tempfile, os
