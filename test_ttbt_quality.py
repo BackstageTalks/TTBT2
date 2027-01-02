@@ -46,10 +46,14 @@ class Quality(unittest.TestCase):
     def test_verified_source_and_age(self):
         p = dict(self.p, bookmaker="Fortuna SK", issued=(self.now-timedelta(days=1,minutes=6)).isoformat())
         p["observed"] = p["issued"]
-        f = dict(start=p["start"],ids=p["ids"],quotes=[dict(provider="Pulse",bookmaker=p["bookmaker"],
+        f = dict(start=p["start"],ids=p["ids"],issued=p["issued"],quotes=[dict(provider="Pulse",bookmaker=p["bookmaker"],
                  odds=p["odds"],observed=p["observed"],source="https://www.ifortuna.sk/stavkovanie/stolny-tenis/demo")])
         def result():
             return compare({"x":p},self.cards,self.now,{"x":f})["verified_rules"]["v5_60"]["n"]
         self.assertEqual(result(),1)
+        self.assertEqual(compare({"x":p},self.cards,self.now,{"x":f})["verified_rules"]["v5_60_positive"]["profitable_days"],1)
+        f["issued"] = self.start
+        self.assertEqual(result(),0)
+        f["issued"] = p["issued"]
         f["quotes"][0]["source"] = "https://example.invalid/"
         self.assertEqual(result(),0)

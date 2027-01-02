@@ -11,7 +11,14 @@ def summarize(rows, days):
     n = len(rows)
     wins = sum(y for _, y, _, _ in rows)
     priced = [y * o - 1 for _, y, _, o in rows if o is not None]
+    daily_profit = defaultdict(float)
+    for day, y, _, odds in rows:
+        if odds is not None:
+            daily_profit[day] += y*odds-1
     return dict(n=n, wins=wins, hit=wins/n if n else None,
+                priced_days=len(daily_profit),
+                profitable_days=sum(v > 1e-9 for v in daily_profit.values()),
+                worst_day_units=min(daily_profit.values(), default=None),
                 days=len(days), active_days=len(active), empty_days=len(days-active),
                 winning_days=len({day for day, y, _, _ in rows if y}),
                 priced=len(priced), roi=sum(priced)/len(priced) if priced else None,
@@ -28,9 +35,9 @@ def compare(shadow, cards, now, forecasts=None):
     excluded = 0
     for key, p in shadow.items():
         r = cards.get(key)
-        if not r or r[7] != "final" or parse_time(r[10]) > now:
-            continue
         try:
+            if not r or r[7] != "final" or parse_time(r[10]) > now:
+                continue
             start = parse_time(p["start"])
             odds = p["odds"]
             if (r[1] != p["start"] or r[8:10] != p["ids"] or len(set(p["ids"])) != 2
@@ -46,17 +53,18 @@ def compare(shadow, cards, now, forecasts=None):
         day = betting_day(start)
         days.add(day)
         f = (forecasts or {}).get(key, {})
-        native = (f.get("ids") == p["ids"] and f.get("start") == p["start"]
+        verified_quote = (f.get("ids") == p["ids"] and f.get("start") == p["start"]
+                  and f.get("issued") and parse_time(f["issued"]) <= parse_time(p["observed"])
                   and betting_day(parse_time(p["issued"])) == day
                   and parse_time(p["issued"]) + timedelta(minutes=5) < start
                   and parse_time(p["issued"]) - parse_time(p["observed"]) <= timedelta(minutes=10)
                   and any(q.get("observed") == p["observed"] and q.get("odds") == odds
                           and q.get("bookmaker") == p.get("bookmaker") and verified_sk_quote(q)
                           for q in f.get("quotes", [])))
-        verified += int(native)
+        verified += int(bool(verified_quote))
         winner = int(r[5] > r[4])
         fair = odds[1]/sum(odds)
-        def loss(a):
+        def loss(a, winner=winner):
             return -log(a if winner == 0 else 1-a)
         deltas[day].append(loss(p["v5_a"]) - loss(fair))
         for model in ("v3", "v5"):
@@ -69,10 +77,12 @@ def compare(shadow, cards, now, forecasts=None):
                 if confidence >= floor/100:
                     sample = (day, side == winner, confidence, odds[side])
                     samples[model+"_"+str(floor)].append(sample)
-                    if native:
+                    if verified_quote:
                         strict[model+"_"+str(floor)].append(sample)
+                        if floor == 60 and confidence * odds[side] > 1:
+                            strict[model+"_60_positive"].append(sample)
     return dict(excluded=excluded, paired=sum(map(len, deltas.values())), verified_quotes=verified,
-                verified_rules={k:summarize(strict[k], days) for k in ("v3_60","v3_72","v5_60","v5_72")},
+                verified_rules={k:summarize(strict[k], days) for k in ("v3_60","v3_72","v5_60","v5_72","v3_60_positive","v5_60_positive")},
                 v5_better_days=sum(sum(v)<0 for v in deltas.values()),
                 rules={key:summarize(samples[key], days) for key in ("v3_60","v3_72","v5_60","v5_72")})
 
