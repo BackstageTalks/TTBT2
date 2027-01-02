@@ -52,6 +52,7 @@ jobs:
           persist-credentials: false
       - name: Offline tests
         run: |
+          source scripts/quiet.sh
           set -eu -o pipefail
           [[ "$(git rev-parse HEAD)" == "$APPROVED_MAIN_SHA" ]]
           python3 -m unittest -v test_sportmicro_elite_probe test_sportmicro_elite_live_pilot
