@@ -150,6 +150,31 @@ jobs:
           bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
           bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state || (sleep 5 && bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state)
           test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+      - name: Reserve a missing LOCKS price separately
+        continue-on-error: true
+        id: backup
+        if: steps.reserve.outputs.active == 'true' && env.BOOK != 'fortuna'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/locks-backup.sh reserve
+      - name: Read only the reserved Fortuna fallback
+        if: steps.backup.outputs.ready == 'true'
+        env:
+          PULSE_B: ${{ secrets.PULSE_B }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/locks-backup.sh read
+      - name: Persist LOCKS receipts privately
+        if: steps.backup.outputs.ready == 'true'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/locks-backup.sh save
       - name: Publish to BlinQ
         # A run dispatched by the hourly job does not trigger the display workflow by itself.
         if: steps.plan.outputs.active == 'true' && github.event_name == 'workflow_dispatch'
@@ -162,6 +187,10 @@ jobs:
         if: steps.reserve.outputs.active == 'true'
         run: |
           source scripts/quiet.sh
+          if [[ "${{ steps.backup.outcome }}" == failure ]]; then echo "::error::LOCKS reservation failed" >&3; exit 1; fi
+          test ! -f capture/quote-trace-failed || echo "::warning::TT price diagnostics unavailable" >&3
+          test ! -f capture/backup-failed || echo "::error::LOCKS fallback failed" >&3
+          test ! -f capture/backup-failed
           test ! -f capture/unhealthy && test ! -f board-failed && test "${{ steps.official.outcome }}" != failure && test "${{ steps.independent.outcome }}" != failure && test "${{ steps.independent-save.outcome }}" != failure
       - name: Report daily health
         if: failure() || startsWith(steps.official.outputs.health, 'PARTIAL_')

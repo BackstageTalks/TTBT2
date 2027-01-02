@@ -15,7 +15,7 @@ from ttbt_issue_guard import MARKER
 from ttbt_rich import NAME, fresh_frozen_forecasts, quotes
 
 
-def collect(elite,temp,env,opener=None,scope=None):
+def collect(elite,temp,env,opener=None,scope=None,locks_only=False):
     manifest,path,_ = board(temp,env,'fortuna',opener)
     print('Fortuna',manifest['status'],[a.get('http_status') for a in manifest['attempts']])
     if manifest['status']!='complete':
@@ -39,6 +39,16 @@ def collect(elite,temp,env,opener=None,scope=None):
                 and links[f[0]]['official_event'] not in ambiguous
                 and (scope is None or links[f[0]]['official_event'] in scope)]
     try:
+        from ttbt_quote_gaps import trace
+        trace(elite, 'Fortuna', load(path)['body']['events'], now, load(elite/'official.json'),
+              fixtures, links, scope, {links[f[0]]['official_event'] for f in accepted})
+    except Exception:
+        try:
+            if Path('capture').is_dir():
+                Path('capture/quote-trace-failed').touch()
+        except OSError:
+            pass
+    try:
         from ttbt_counts import observe
         observe('Fortuna', load(path)['body']['events'], now, load(elite/'official.json'),
                 fixtures, links, scope, len(accepted), sum(bool(f[6] and f[7]) for f in fixtures), root=elite)
@@ -52,6 +62,8 @@ def collect(elite,temp,env,opener=None,scope=None):
         # reintroduce the duplicate identity in its totals market mapping.
         # Keep the independent verified winner prices, but skip that archive.
         (temp/'fortuna-archive-degraded').touch()
+        return True
+    if locks_only:
         return True
     # other_issued=5 uses up the old five-a-day ledger: picks come only from ttbt_top5.py.
     try:

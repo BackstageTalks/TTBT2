@@ -111,7 +111,12 @@ class SplitSecurity(unittest.TestCase):
             self.assertNotIn("PULSE_PRO",text)    # stays with tennis and handball
             for book,key in KEYS.items():
                 self.assertIn(f"{key}: ${{{{ env.BOOK == '{book}' && secrets.{key} || '' }}}}",text)
-            self.assertEqual(text.count("secrets.PULSE"),3)
+            self.assertEqual(text.count("secrets.PULSE"),4)
+            self.assertEqual(text.count("secrets.PULSE_B }}"),1)
+            fallback = text.split("name: Read only the reserved Fortuna fallback")[1].split("- name:")[0]
+            self.assertIn("steps.backup.outputs.ready == 'true'",fallback)
+            self.assertIn("PULSE_B: ${{ secrets.PULSE_B }}",fallback)
+            self.assertNotIn("SPORT_DATA_TOKEN",fallback)
             self.assertIn('git add "claims/$slot" "claims/$slot.calls"',text)
             self.assertIn("steps.reserve.outputs.active == 'true'",text)
 
