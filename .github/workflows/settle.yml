@@ -13,7 +13,7 @@ jobs:
   settle:
     if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_DAILY == 'enabled'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -31,6 +31,7 @@ jobs:
         if: vars.TTBT_MOVIODDS == 'on'
         # Never holds back the TT Elite results below. No open pick, no request.
         env:
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
           MOV: ${{ secrets.MOV }}
           TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
         run: |
@@ -46,7 +47,12 @@ jobs:
         run: |
           source ../scripts/quiet.sh
           test -f leagues/moviodds.json || exit 0
-          git add leagues/ledger.json leagues/moviodds.json
+          if test -f leagues/ledger.json; then
+            git add leagues/ledger.json leagues/moviodds.json
+          else
+            git add leagues/moviodds.json
+          fi
+          if test -d leagues/source-observations-v1; then git add leagues/source-observations-v1; fi
           if ! git diff --cached --quiet; then
             git commit -m "Settle open league picks"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
@@ -90,3 +96,18 @@ jobs:
         run: |
           source scripts/quiet.sh
           python3 ttbt_clock.py || echo "::warning::Missing Fortuna clock could not be checked" >&3
+
+      - name: Supplement unresolved league results privately
+        if: vars.TTBT_SOURCE_RUNNER_ENABLED == 'on' && vars.TTBT_MOVIODDS == 'on'
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          # Only Czech/Cup share the preassigned Czech live account; the
+          # other two live slots remain reserved, never borrowed.
+          RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
+        run: |
+          source scripts/quiet.sh
+          timeout 130 python3 ttbt_source_runner.py || echo "::warning::Supplement unavailable" >&3

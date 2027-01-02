@@ -94,17 +94,43 @@ def settle(ledger, found, now, read=None):
     return done
 
 
+def elite_open(state, now):
+    """Use the same issued picks and accepted result overlay as the Elite board."""
+    from ttbt_settle_display import NAME, pending, independent_pending
+    import ttbt_api_results as api
+    elite = state / "elite"
+    if not (elite / "official.json").exists():
+        return {}
+    cards = api.overlay(load(elite / "official.json"), api.load(elite), now)
+    daily, winners = elite / NAME / "daily150.json", elite / NAME / "winners.json"
+    batches = load(daily) if daily.exists() else []
+    if winners.exists():
+        batches.append(dict(picks=load(winners)))
+    issued = [dict(picks={uid:p for uid,p in b["picks"].items()
+                          if not p.get("excluded") and p.get("score") is None})
+              for b in batches]
+    targets = pending(issued, cards, now)
+    targets.update(independent_pending(elite, cards, now))
+    return {uid:dict(league="TT Elite Series", start=c[1], players=c[2:4], ids=c[8:10], score=None)
+            for uid in targets for c in [cards[uid]]
+            if c[0]==uid and c[6]=="TT Elite Series" and c[8]!=c[9] and all(c[8:10])}
+
+
 def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     folder = state/'leagues'
     path, usage = folder/'ledger.json', folder/'moviodds.json'
-    if not path.exists():
+    enabled = os.environ.get("TTBT_SOURCE_RUNNER_ENABLED")=="on"
+    if not path.exists() and not enabled:
         return 0
-    ledger, now = load(path), clock()
+    ledger, now = load(path) if path.exists() else {}, clock()
+    # The supplement must not spend any additional MOV day on Elite,
+    # whose official/TTD settlement remains independent.
     waiting = open_picks(ledger, now)
     # A match just before midnight UTC may end on the next day. Two newest days are enough for one run.
     days = sorted({day for p in waiting for day in dates(p, now)}, reverse=True)[:2]
     if not days:
         return 0
+    folder.mkdir(exist_ok=True)
     month = now.strftime('%Y-%m')
     old = load(usage) if usage.exists() else {}
     calls = old['calls'] if old.get('month') == month else 0
@@ -128,6 +154,29 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
     if done:
         path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf8')
     count(settled=done, failed=failed)
+    if not failed and enabled:
+        covered={k:{field:p[field] for field in ("league","start","ids")}
+                 for k,p in ledger.items() if p["score"] is None and p in waiting and dates(p,now)<=set(days)}
+        from ttbt_source_bindings import LABELS,record_mov,issuance_proof
+        pinned={}
+        for uid,p in covered.items():
+            if p["league"] not in LABELS:continue
+            try:pinned[uid]=dict(p,issuance_sha256=issuance_proof(ledger[uid]))
+            except (KeyError,ValueError,TypeError):continue
+        covered=pinned
+        marker=Path(os.environ["RUNNER_TEMP"])/"mov-covered.json"
+        completed=clock()
+        snapshot=dict(schema=2,run=os.environ["GITHUB_RUN_ID"],
+            league=covered,elite={},days=sorted(days),started=now.isoformat(),
+            at=completed.isoformat())
+        # Preserve the exact completed MOV read, durably in the same ordinary
+        # private-state commit as the result and count. No later timestamp
+        # may stand in for it. If this fails, the supplement stays closed.
+        try:
+            if covered and record_mov(state,snapshot):
+                marker.write_text(json.dumps(snapshot),encoding="utf8")
+        except (OSError,ValueError,TypeError):
+            print("::warning::TT MOV observation unavailable")
     return int(failed)
 
 

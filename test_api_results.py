@@ -271,7 +271,21 @@ class Settlement(unittest.TestCase):
             step = next(s for s in text.split('      - name: ') if 'ttbt_settle_checked.py' in s)
             self.assertEqual(text.count('secrets.TTD }}'),1)
             self.assertIn('secrets.TTD }}',step)
-            self.assertNotIn('RAPIDAPI',text)
+            if name=='settle':
+                supplement=next(s for s in text.split('      - name: ') if 'ttbt_source_runner.py' in s)
+                self.assertIn("vars.TTBT_SOURCE_RUNNER_ENABLED == 'on'",supplement)
+                self.assertNotIn('secrets.TTD',supplement)
+                # Czech Liga Pro / TT Cup share the fixed Czech live alias.
+                # Elite and the unused third live slot remain reserved; no
+                # additional API.SH transport enters the supplement.
+                self.assertEqual(supplement.count('secrets.RAPIDAPI_KEY'),1)
+                self.assertIn('secrets.RAPIDAPI_KEY_B }}',supplement)
+                self.assertNotIn('secrets.ASH_L',supplement)
+                self.assertNotIn('secrets.RAPIDAPI_KEY }}',supplement)
+                self.assertNotIn('secrets.RAPIDAPI_KEY_BT }}',supplement)
+                self.assertNotIn('RAPIDAPI',text.replace(supplement,''))
+            else:
+                self.assertNotIn('RAPIDAPI',text)
             self.assertIn('git add elite/api-results.json',text)
 
 
