@@ -182,6 +182,7 @@ def proof(candidates, claim, recipe_sha):
              "candidate_count")
     artifact={"schema":"sap-elite-candidate-v1","canonical_ready":False,
               "provider":"sportsapipro-v2","source_scope":"sap_native","target_scope":"official-elite-archive",
+              "source_player_id_order":"official_home_away",
               "scope":DAY,"archive_blob":elite.ARCHIVE_BLOB,"archive_sha256":elite.ARCHIVE_SHA256,
               "inventory_blob":elite.INVENTORY_BLOB,"baseline_commit":claim["original_commit"],
               "recipe_commit":recipe_sha,"rows":sorted(candidates,key=lambda r:r["official_match_id"])}
