@@ -1,7 +1,8 @@
 import json
 import unittest
 from datetime import datetime, timezone, timedelta
-from unittest.mock import Mock
+from unittest.mock import Mock, MagicMock
+from pathlib import Path
 from urllib.error import HTTPError
 
 import sportmicro_elite_live_pilot as r
@@ -29,6 +30,56 @@ class LivePilotTests(unittest.TestCase):
         c["run_id"] = "456"
         with self.assertRaises(Exception):
             r.validate_claim(self.env, self.now, c)
+
+    def lock_fixture(self):
+        env=dict(self.env, SPORT_DATA_TOKEN="invented-token")
+        claim=r.claim_record(env,self.now)
+        response=MagicMock()
+        response.status=201
+        response.read.return_value=json.dumps({"ref":r.LOCK_REF,"object":{"sha":"b"*40}}).encode()
+        opener=MagicMock()
+        opener.open.return_value.__enter__.return_value=response
+        opener.open.return_value.__exit__.return_value=False
+        return env,claim,opener,response
+
+    def test_atomic_create_only_ref_exact_scope(self):
+        env,claim,opener,response=self.lock_fixture()
+        verify=Mock(return_value=True)
+        r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=verify)
+        verify.assert_called_once_with("BackstageTalks/TTBT","invented-token",opener)
+        req=opener.open.call_args.args[0]
+        self.assertEqual(req.full_url,"https://api.github.com/repos/BackstageTalks/TTBT/git/refs")
+        self.assertEqual(req.get_method(),"POST")
+        self.assertEqual(json.loads(req.data),{"ref":"refs/heads/ttbt-smi-reservation-20261018","sha":"b"*40})
+        self.assertEqual(opener.open.call_count,1)
+
+    def test_existing_or_uncertain_ref_never_retried(self):
+        for code in (409,422,429,500):
+            env,claim,opener,response=self.lock_fixture()
+            opener.open.side_effect=HTTPError(r.LOCK_URL,code,"invented",{},None)
+            with self.assertRaises(HTTPError):
+                r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=Mock(return_value=True))
+            self.assertEqual(opener.open.call_count,1)
+
+    def test_wrong_ref_readback_and_private_repo_verification_fail(self):
+        env,claim,opener,response=self.lock_fixture()
+        response.read.return_value=json.dumps({"ref":"refs/heads/ttbt-state","object":{"sha":"b"*40}}).encode()
+        with self.assertRaises(Exception):
+            r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=Mock())
+        self.assertEqual(opener.open.call_count,1)
+        env,claim,opener,response=self.lock_fixture()
+        with self.assertRaises(Exception):
+            r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=Mock(side_effect=ValueError()))
+        opener.open.assert_not_called()
+
+    def test_workflow_no_canonical_push_and_exact_readback_before_secret(self):
+        workflow=(Path(__file__).parent/".github/workflows/sportmicro-elite-live-pilot.yml").read_text()
+        self.assertIn('[[ ! -e "state/$claim" && ! -L "state/$claim" ]]',workflow)
+        self.assertIn('lock_ref=refs/heads/ttbt-smi-reservation-20261018',workflow)
+        self.assertNotIn('push origin HEAD:ttbt-state',workflow)
+        self.assertNotIn('--force',workflow)
+        self.assertLess(workflow.index('lock-ref --base'),workflow.index('private-git.sh push'))
+        self.assertLess(workflow.index('stage=reservation_complete'),workflow.index('secrets.SMI'))
 
     def test_claim_requires_fresh_margin(self):
         env = dict(self.env, ACCOUNT_CHECKED_UTC="2027-01-02T10:57:00Z")
