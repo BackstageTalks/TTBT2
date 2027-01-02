@@ -1,0 +1,93 @@
+name: TTBT isolated SAP V2 Elite Oct18 gap proof
+# Manual-only. Owner separately approves exact main SHA, dedicated Free key and one execution.
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Exact SAP TT ELITE 2026-10-18 THREE ATTEMPTS
+        required: true
+        type: string
+      approved_sha:
+        description: Exact approved main SHA
+        required: true
+        type: string
+      free_no_topup:
+        description: Dedicated TT account Free, no paid overage/top-up or concurrent use
+        required: true
+        default: false
+        type: boolean
+      no_prior_oct18:
+        description: Checked prior SAP Oct18 receipts and retained sources; no prior attempt/data exists; isolated candidate retention approved
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: sap-tt-account-isolated
+  cancel-in-progress: false
+jobs:
+  research:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_SAP_ELITE_GAP_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.approval == 'SAP TT ELITE 2026-10-18 THREE ATTEMPTS' && inputs.approved_sha == github.sha && inputs.free_no_topup && inputs.no_prior_oct18
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_SAP_ELITE_GAP_ENABLED: ${{ vars.TTBT_SAP_ELITE_GAP_ENABLED }}
+      SAP_PILOT_APPROVAL: ${{ inputs.approval }}
+      SAP_APPROVED_SHA: ${{ inputs.approved_sha }}
+      SAP_FREE_NO_TOPUP_CONFIRMED: ${{ inputs.free_no_topup }}
+      SAP_NO_PRIOR_OCT18_CONFIRMED: ${{ inputs.no_prior_oct18 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read private archive
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+          # Branch must be independently provisioned; never create or fall back.
+          test ! -e sap-state
+          git init -q sap-state
+          git -C sap-state remote add origin "https://github.com/${DATA_REPO}.git"
+          (
+            cd sap-state
+            bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/sap-tt-research
+            git checkout --detach FETCH_HEAD
+            git config user.name github-actions
+            git config user.email github-actions[bot]@users.noreply.github.com
+          )
+      - name: Verify originals and reserve all attempts before contact
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_sap_elite_gap.py reserve
+      - name: Durable quota reservation
+        id: reservation
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-sap-tt-identity-pilot.sh reserve
+      - name: Revalidate private reservation ref
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-sap-tt-identity-pilot.sh verify
+      - name: Isolated Elite day proof
+        id: collect
+        env:
+          SAP_TTTBT: ${{ secrets.SAP_TTTBT }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_sap_elite_gap.py collect
+      - name: Private candidate and aggregate evidence only
+        if: always() && steps.reservation.outcome == 'success' && steps.collect.outcome != 'skipped'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/save-sap-tt-identity-pilot.sh complete

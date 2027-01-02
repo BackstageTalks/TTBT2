@@ -115,7 +115,8 @@ def oriented(ref, event):
             "score": event["score"][::-1], "points": tuple(p[::-1] for p in event["points"])}
 
 
-def audit(refs, rows):
+def audit(refs, rows, capture=None):
+    need(capture is None or (isinstance(capture, list) and not capture), "capture_not_empty")
     counts = Counter(official_finals=len(refs), known_gaps=sum(r["points"] is None for r in refs),
                      provider_rows=len(rows))
     references = defaultdict(list)
@@ -143,6 +144,8 @@ def audit(refs, rows):
         counts["legal_vectors"] += 1
     pairs, old_to_new, new_to_old = [], defaultdict(set), defaultdict(set)
     anchor = set()
+    anchor_witness = defaultdict(list)
+    blocked_official, blocked_provider = set(), set()
     for key, events in candidates.items():
         ref = references.get(key)
         if not ref:
@@ -155,9 +158,11 @@ def audit(refs, rows):
         event = oriented(ref, events[0])
         if ref["score"] != event["score"]:
             counts["set_result_conflict"] += 1
+            blocked_official.update(ref["players"]); blocked_provider.update(event["players"])
             continue
         if ref["points"] is not None and ref["points"] != event["points"]:
             counts["anchor_points_conflict"] += 1
+            blocked_official.update(ref["players"]); blocked_provider.update(event["players"])
             continue
         counts["exact_set_result"] += 1
         for official, provider in zip(ref["players"], event["players"]):
@@ -165,8 +170,12 @@ def audit(refs, rows):
             new_to_old[provider].add(official)
             if ref["points"] is not None:
                 anchor.add((official, provider))
-        pairs.append((ref, event))
-    for ref, event in pairs:
+                if capture is not None:
+                    anchor_witness[(official,provider)].append({"official_anchor_match_id":ref['id'],
+                                                               "source_anchor_event_id":event['id'],
+                                                               "utc":ref['time'].isoformat()})
+        pairs.append((ref, event, events[0]["names"] != ref["names"]))
+    for ref, event, reversed_sides in pairs:
         mapping = list(zip(ref["players"], event["players"]))
         stable = all(len(old_to_new[a]) == len(new_to_old[b]) == 1 and
                      (a, b) in anchor for a, b in mapping)
@@ -176,7 +185,27 @@ def audit(refs, rows):
         else:
             counts["exact_gap_candidates"] += 1
             counts["anchored_gap_candidates" if stable else "held_unproven_player_id"] += 1
-    counts["gaps_remaining_if_approved"] = counts["known_gaps"] - counts["anchored_gap_candidates"]
+            if capture is not None and stable:
+                if set(ref["players"]) & blocked_official or set(event["players"]) & blocked_provider:
+                    counts["artifact_held_conflicting_player"] += 1
+                elif len(ref["players"]) != 2 or len(set(ref["players"])) != 2 or not all(
+                        (isinstance(pid, str) and bool(pid) and pid.strip() == pid) or positive(pid)
+                        for pid in ref["players"]):
+                    counts["artifact_held_invalid_official_id"] += 1
+                else:
+                    capture.append({"official_match_id":ref["id"],
+                                    "official_player_ids":list(ref["players"]),
+                                    "source_event_id":event["id"],
+                                    "source_player_ids":list(event["players"]),
+                                    "source_tournament_id":event["tournament"],
+                                    "utc":ref["time"].isoformat(),
+                                    "reversed":reversed_sides,
+                                    "player_anchor_witnesses":[sorted(anchor_witness[k],key=lambda w:(w["official_anchor_match_id"],w["source_anchor_event_id"]))[0] for k in mapping],
+                                    "score":list(event["score"]),
+                                    "points":[list(pair) for pair in event["points"]]})
+    counts["gaps_remaining_if_approved"] = counts["known_gaps"] - (len(capture) if capture is not None else counts["anchored_gap_candidates"])
+    if capture is not None:
+        counts["artifact_candidate_rows"] = len(capture)
     counts["conflicting_official_players"] = sum(len(v) > 1 for v in old_to_new.values())
     counts["conflicting_provider_players"] = sum(len(v) > 1 for v in new_to_old.values())
     # All results are proof/candidates only: any conflicts require independent review.

@@ -305,13 +305,15 @@ def fetch(key,path):
 
 
 class Budget:
-    def __init__(self,key,request,now,report):
+    def __init__(self,key,request,now,report,cap=CAP):
+        need(type(cap) is int and 1 <= cap <= CAP, "invalid_cap")
+        self.cap = cap
         self.key,self.request,self.now,self.report = key,request,now,report
         self.left = self.reset = None
         self.data = 0
 
     def call(self,path):
-        need(self.report["attempts"] < CAP, "pilot_cap")
+        need(self.report["attempts"] < self.cap, "pilot_cap")
         need(self.now().date().isoformat() == self.report["reserved_day"],"utc_day_changed")
         if self.left is not None:
             need(self.left > 0 and self.now() < self.reset,"daily_cap")
@@ -324,7 +326,7 @@ class Budget:
             u = obj(payload.get("usage"))
             cap,left,used=u.get("daily_limit"),u.get("remaining"),u.get("requests_today")
             need(cap == DAILY_LIMIT and number(left) and number(used) and left+used==cap
-                 and left>=CAP,"quota_insufficient")
+                 and left>=self.cap,"quota_insufficient")
             self.reset=utc_reset(u.get("reset_at"),self.now())
             self.left=left
             self.report["quota_before_reported"]=left
