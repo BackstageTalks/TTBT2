@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -11,12 +12,15 @@ from urllib.parse import urlencode
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
 import sportmicro_elite_probe as p
+from scripts.private_repo import verify as verify_private_repo
 
 HOST = "https://table-tennis.sportmicro.com/matches"
 ARCHIVE = Path("state/research/tdb-apish-enriched/v1/history-enriched.json.gz")
 INVENTORY = Path("docs/tdb-gap-inventory-20270101.json")
 CLAIM = Path("state/research/sportmicro-elite/v1/reservations/2026-10-18.json")
 APPROVAL = "OWNER_APPROVED_SMI_FREE_ELITE_20261018_8"
+LOCK_REF = "refs/heads/ttbt-smi-reservation-20261018"
+LOCK_URL = "https://api.github.com/repos/BackstageTalks/TTBT/git/refs"
 MAX_PAGE_BYTES = 1_000_000
 
 
@@ -102,6 +106,32 @@ def validate_claim(env, now, claim):
     return proved
 
 
+def create_reservation_ref(env, now, claim, base, *, opener=None, verify=verify_private_repo):
+    """Atomic create-only lock independent of production state. Never retry/delete."""
+    validate_claim(env, now, claim)
+    p.need(isinstance(base, str) and re.fullmatch("[a-f0-9]{40}", base) is not None,
+           "base_sha")
+    token = env.get("SPORT_DATA_TOKEN", "")
+    p.need(bool(token), "private_data_token_missing")
+    opener = opener or build_opener(ProxyHandler({}), NoRedirect())
+    p.need(verify("BackstageTalks/TTBT", token, opener) is True, "private_repo_unverified")
+    payload = json.dumps({"ref": LOCK_REF, "sha": base}).encode("utf-8")
+    req = Request(LOCK_URL, data=payload, method="POST", headers={
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+    })
+    # GitHub's create-ref endpoint is atomic and returns 422 if the ref exists.
+    # An ambiguous network result is terminal; subsequent runs must not delete it.
+    with opener.open(req, timeout=20) as response:
+        p.need(response.status == 201, "lock_ref_not_created")
+        raw = response.read(65_537)
+        p.need(len(raw) <= 65_536, "lock_ref_response_large")
+        obj = json.loads(raw)
+        p.need(obj.get("ref") == LOCK_REF and obj.get("object", {}).get("sha") == base,
+               "lock_ref_readback_mismatch")
+
+
 def collect(key, refs, proved, *, fetch=request_page, clock=utcnow, wait=time.sleep, monotonic=time.monotonic):
     pages, seen, attempts = [], set(), 0
     prior = None
@@ -140,7 +170,8 @@ def collect(key, refs, proved, *, fetch=request_page, clock=utcnow, wait=time.sl
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["claim", "capture"])
+    parser.add_argument("mode", choices=["claim", "lock-ref", "capture"])
+    parser.add_argument("--base")
     args = parser.parse_args(argv)
     try:
         refs = p.read_archive(ARCHIVE, INVENTORY)
@@ -150,6 +181,9 @@ def main(argv=None):
             CLAIM.parent.mkdir(parents=True, exist_ok=True)
             with CLAIM.open("x", encoding="utf-8") as fh:
                 json.dump(record, fh, sort_keys=True)
+            return 0
+        if args.mode == "lock-ref":
+            create_reservation_ref(os.environ, now, json.loads(CLAIM.read_bytes()), args.base)
             return 0
         proved = validate_claim(os.environ, now, json.loads(CLAIM.read_bytes()))
         key = os.environ.get("SMI", "")
