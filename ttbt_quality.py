@@ -15,7 +15,10 @@ def summarize(rows, days):
     for day, y, _, odds in rows:
         if odds is not None:
             daily_profit[day] += y*odds-1
+    best = max(daily_profit, key=daily_profit.get, default=None)
+    other = [y*o-1 for day, y, _, o in rows if day != best and o is not None]
     return dict(n=n, wins=wins, hit=wins/n if n else None,
+                roi_without_best_profit_day=sum(other)/len(other) if other else None,
                 priced_days=len(daily_profit),
                 profitable_days=sum(v > 1e-9 for v in daily_profit.values()),
                 worst_day_units=min(daily_profit.values(), default=None),
@@ -85,6 +88,28 @@ def compare(shadow, cards, now, forecasts=None):
                 verified_rules={k:summarize(strict[k], days) for k in ("v3_60","v3_72","v5_60","v5_72","v3_60_positive","v5_60_positive")},
                 v5_better_days=sum(sum(v)<0 for v in deltas.values()),
                 rules={key:summarize(samples[key], days) for key in ("v3_60","v3_72","v5_60","v5_72")})
+
+
+def frozen_offer(batches, cards, now, since):
+    """Issued batches, not retrospective eligibility. Include zero days after switch."""
+    from ttbt_top5 import summary
+    start = betting_day(since)
+    days = {start + timedelta(days=i) for i in range((betting_day(now)-start).days+1)}
+    selected = [b for b in batches if since <= parse_time(b["frozen"]) <= now]
+    rows = summary(selected, cards, now)["items"]
+    done = []
+    active = set()
+    for p in rows:
+        day = betting_day(parse_time(p["start"]))
+        if day not in days or p["status"] == "excluded":
+            continue
+        if not (parse_time(p["issued"]) <= parse_time(p["quote"]["observed"])
+                <= parse_time(p["frozen"]) < parse_time(p["start"])):
+            raise ValueError("invalid frozen offer timeline")
+        active.add(day)
+        if p["status"] in ("won","lost"):
+            done.append((day,p["status"]=="won",p["probability"],p["price"]))
+    return dict(summarize(done, days), offer_days=len(active), no_offer_days=len(days-active))
 
 
 def locks(items, stamp):

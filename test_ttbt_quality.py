@@ -57,3 +57,11 @@ class Quality(unittest.TestCase):
         f["issued"] = p["issued"]
         f["quotes"][0]["source"] = "https://example.invalid/"
         self.assertEqual(result(),0)
+
+    def test_single_profitable_day_can_hide_losses(self):
+        from ttbt_quality import summarize, frozen_offer
+        r = summarize([(1,True,.65,2.5),(2,False,.65,1.6)],{1,2})
+        self.assertGreater(r["roi"],0)
+        self.assertEqual(r["roi_without_best_profit_day"],-1)
+        self.assertEqual(r["profitable_days"],1)
+        self.assertEqual(frozen_offer([],{},self.now,self.now-timedelta(days=2))["no_offer_days"],3)

@@ -156,8 +156,15 @@ def update(root,now):
     forecasts = read(folder/'forecasts.json')
     cards = read(root/'official.json')
     data = report(shadow,forecasts,cards,now)
-    from ttbt_quality import compare
+    from ttbt_quality import compare, frozen_offer
     data['coverage_screen'] = compare(shadow,cards,now,forecasts)
+    from ttbt_top5 import RESTORE_SWITCH
+    if now >= RESTORE_SWITCH:
+        data["frozen_offer"] = {
+            name: frozen_offer(read(folder/file) or [], cards, now, RESTORE_SWITCH)
+            for name, file in (("public", "daily150.json"), ("shadow", "rule-v5-shadow.json"))
+            if (folder/file).is_file()
+        }
     save(root/'overview.json',data)
     (root/'PREHLAD.md').write_text(page(data,read(folder/'rule-score.json').get('rules',{}),
                                         read(folder/'links.json').get('rules',{})),encoding='utf8')
