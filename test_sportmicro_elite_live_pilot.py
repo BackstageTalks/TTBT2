@@ -65,7 +65,7 @@ class LivePilotTests(unittest.TestCase):
         env,claim,opener,response=self.lock_fixture()
         response.read.return_value=json.dumps({"ref":"refs/heads/ttbt-state","object":{"sha":"b"*40}}).encode()
         with self.assertRaises(Exception):
-            r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=Mock())
+            r.create_reservation_ref(env,self.now,claim,"b"*40,opener=opener,verify=Mock(return_value=True))
         self.assertEqual(opener.open.call_count,1)
         env,claim,opener,response=self.lock_fixture()
         with self.assertRaises(Exception):
