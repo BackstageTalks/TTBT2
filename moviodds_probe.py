@@ -27,9 +27,11 @@ def text(value):
     return value[:200] if isinstance(value, str) else value if type(value) in (int, float) else None
 
 
-def rows(payload):
+def rows(payload, strict=False):
     if not isinstance(payload, dict) or not isinstance(payload.get('results'), list):
         raise ValueError('unexpected response')
+    if strict and (payload.get('sport') != 'table_tennis' or type(payload.get('count')) is not int or payload['count'] != len(payload['results'])):
+        raise ValueError('unexpected sport or count')
     out = []
     for item in payload['results']:
         if not isinstance(item, dict):
@@ -38,6 +40,8 @@ def rows(payload):
         periods = item.get('periods')
         row['periods'] = [{k: text(p.get(k)) for k in ('name', 'score')} for p in periods[:9]
                           if isinstance(p, dict)] if isinstance(periods, list) else []
+        if strict and (not isinstance(periods,list) or len(periods)>5 or any(not isinstance(p,dict) for p in periods)):
+            row['periods'] = []
         out.append(row)
     return out
 
@@ -55,7 +59,7 @@ def counts(found):
     return {k: dict(v) for k, v in sorted(out.items())}
 
 
-def probe(day, key, opener=None, now=None):
+def probe(day, key, opener=None, now=None, *, strict=False):
     day = dt.date.fromisoformat(day).isoformat()
     key = (key or '').strip()
     if not key or not key.isprintable():
@@ -68,10 +72,17 @@ def probe(day, key, opener=None, now=None):
         with (opener or build_opener(NoRedirect())).open(request, timeout=30) as response:
             report['http_status'] = response.status
             raw = response.read(MAX_BYTES+1)
+            headers = getattr(response, 'headers', None)
+            if headers is not None:
+                # Record only numeric quota metadata, never arbitrary header values.
+                vals = [headers.get(k) for k in ('X-RateLimit-Limit', 'X-RateLimit-Remaining')]
+                if any(v is not None for v in vals):
+                    report['quota'] = dict(zip(('limit', 'remaining'),
+                        [int(v) if isinstance(v,str) and v.isascii() and v.isdecimal() and len(v)<=9 else None for v in vals]))
         if report['http_status'] != 200 or len(raw) > MAX_BYTES:
             raise ValueError('unexpected answer')
         payload = json.loads(raw)
-        found = rows(payload)
+        found = rows(payload, strict=strict)
         report.update(state='complete', reported_count=text(payload.get('count')), archive=text(payload.get('source')),
                       leagues=counts(found), results=found)
     except HTTPError as error:
