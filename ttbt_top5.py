@@ -182,6 +182,7 @@ def freeze(prior,forecasts,cards,now,daily=False,rule=RULE,daily_taken_offset=0,
         if p.get('model'):
             picks[i]['model'] = p['model']
         if daily:
+            picks[i]['selection_policy'] = rule['name']
             picks[i]['rank'] = taken+len(picks)
             picks[i]['added'] = taken>0 or not morning(now)
             picks[i]['floor'] = rule['odds']

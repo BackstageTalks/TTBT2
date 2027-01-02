@@ -152,7 +152,12 @@ def update(root,now):
     def read(path):
         return load(path) if path.exists() else {}
     folder = root/NAME
-    data = report(read(root/VERSION/'shadow.json'),read(folder/'forecasts.json'),read(root/'official.json'),now)
+    shadow = read(root/VERSION/'shadow.json')
+    forecasts = read(folder/'forecasts.json')
+    cards = read(root/'official.json')
+    data = report(shadow,forecasts,cards,now)
+    from ttbt_quality import compare
+    data['coverage_screen'] = compare(shadow,cards,now,forecasts)
     save(root/'overview.json',data)
     (root/'PREHLAD.md').write_text(page(data,read(folder/'rule-score.json').get('rules',{}),
                                         read(folder/'links.json').get('rules',{})),encoding='utf8')

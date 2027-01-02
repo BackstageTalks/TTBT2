@@ -55,7 +55,7 @@ def add_low(prior,low,top,cards,now):
         # V3 TOP can reject an otherwise eligible V5 pick even at 1.50 or higher.
         if now>=RESTORE_SWITCH and not below_top_floor(p):
             continue
-        prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model=p.get('model','elite-v3-01'),low=True,
+        prior[i] = dict({k:p[k] for k in ('start','players','ids','side','probability','issued')},model=p.get('model','elite-v3-01'),low=True,selection_policy=p.get('rule', 'low'),
                         rank=today_count(prior,today)+1,frozen=now.isoformat(),books=[])
     return prior
 
@@ -94,7 +94,7 @@ def freeze(prior,forecasts,cards,now,rate,apart=lambda rows:set(),top=()):
         taken += 1
         rank += 1
         prior[i] = dict(start=p['start'],players=p['players'],ids=p['ids'],side=int(chance[i]<.5),
-                        probability=sure[i],model=v5.VERSION,rank=rank,issued=p['issued'],frozen=now.isoformat(),books=[])
+                        probability=sure[i],model=v5.VERSION,selection_policy="locks-v5",rank=rank,issued=p['issued'],frozen=now.isoformat(),books=[])
     return prior
 
 

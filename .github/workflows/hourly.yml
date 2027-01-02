@@ -125,6 +125,7 @@ jobs:
         run: |
           source scripts/quiet.sh
           python3 ttbt_table.py
+          python3 ttbt_quality.py || echo "::warning::Check private TT freshness or yesterday's zero offer" >&3
       - name: Save prices and picks
         if: steps.reserve.outputs.active == 'true'
         working-directory: state
