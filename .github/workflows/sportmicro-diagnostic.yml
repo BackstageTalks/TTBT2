@@ -1,0 +1,89 @@
+name: Sportmicro Direct one-call diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        type: string
+        required: true
+      owner_approval:
+        type: string
+        required: true
+        description: OWNER_APPROVED_SMI_DIAGNOSTIC_FREE_1
+      confirmed_remaining:
+        type: string
+        required: true
+        description: Dashboard remaining requests, at least 9 (includes prior reserved 8)
+      account_checked_utc:
+        type: string
+        required: true
+        description: Fresh dashboard UTC timestamp YYYY-MM-DDTHH:MM:SSZ
+      confirm_free:
+        type: boolean
+        default: false
+        required: true
+        description: Free trial, SMI connected, PAYG OFF, no payments, no concurrent use
+      confirm_temporary:
+        type: boolean
+        default: false
+        required: true
+        description: Read-only diagnostic; no raw retention or training
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-sportmicro-direct-one-off-20261018
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_SMI_DIAGNOSTIC_FREE_1' && inputs.confirm_free == true && inputs.confirm_temporary == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      CONFIRMED_REMAINING: ${{ inputs.confirmed_remaining }}
+      ACCOUNT_CHECKED_UTC: ${{ inputs.account_checked_utc }}
+      CONFIRM_FREE: ${{ inputs.confirm_free }}
+      CONFIRM_TEMPORARY: ${{ inputs.confirm_temporary }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: |
+          source scripts/quiet.sh
+          set -eu -o pipefail
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_MAIN_SHA" ]]
+          python3 -m unittest -v test_sportmicro_diagnostic
+      - name: Read previous reservation and permanently reserve one diagnostic attempt
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          set -eu -o pipefail
+          bash scripts/read-state.sh
+          base=$(git -C state rev-parse HEAD)
+          old=research/sportmicro-elite/v1/reservations/2026-10-18.json
+          claim=research/sportmicro-elite/v1/reservations/diagnostic-20270102.json
+          lock_ref=refs/heads/ttbt-smi-diagnostic-20270102
+          [[ ! -e "state/$claim" && ! -L "state/$claim" ]]
+          (cd state; bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-smi-reservation-20261018; git show "FETCH_HEAD:$old") | python3 sportmicro_diagnostic.py reserve "$base"
+          cd state
+          bash ../scripts/private-git.sh fetch --depth=1 origin "$lock_ref"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
+          git add -- "$claim"
+          [[ "$(git diff --cached --name-only)" == "$claim" ]]
+          git commit -m "Reserve one separate Sportmicro diagnostic attempt"
+          head=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh push origin "HEAD:$lock_ref"
+          bash ../scripts/private-git.sh fetch --depth=1 origin "$lock_ref"
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          [[ "$(git show "FETCH_HEAD:$claim" | sha256sum | cut -d' ' -f1)" == "$(sha256sum "$claim" | cut -d' ' -f1)" ]]
+          printf 'stage=reservation_complete\n' >&3
+      - name: One read-only diagnostic request
+        env:
+          SMI: ${{ secrets.SMI }}
+        run: |
+          source scripts/quiet.sh
+          python3 sportmicro_diagnostic.py capture >&3
