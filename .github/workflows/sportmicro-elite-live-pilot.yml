@@ -61,21 +61,31 @@ jobs:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
         run: |
           source scripts/quiet.sh
+          printf 'stage=private_state_read\n' >&3
           bash scripts/read-state.sh
-          python3 sportmicro_elite_live_pilot.py claim
-          cd state
           claim=research/sportmicro-elite/v1/reservations/2026-10-18.json
-          base=$(git rev-parse HEAD)
-          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ ! -e "state/$claim" && ! -L "state/$claim" ]]
+          base=$(git -C state rev-parse HEAD)
+          printf 'stage=pinned_archive_and_preflight\n' >&3
+          python3 sportmicro_elite_live_pilot.py claim
+          printf 'stage=atomic_create_only_reservation_ref\n' >&3
+          python3 sportmicro_elite_live_pilot.py lock-ref --base "$base"
+          cd state
+          lock_ref=refs/heads/ttbt-smi-reservation-20261018
+          printf 'stage=reservation_base_readback\n' >&3
+          bash ../scripts/private-git.sh fetch --depth=1 origin "$lock_ref"
           [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
           git add -- "$claim"
           [[ "$(git diff --cached --name-only)" == "$claim" ]]
           git commit -m "Reserve eight one-off Sportmicro research attempts"
           head=$(git rev-parse HEAD)
-          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
-          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          printf 'stage=reservation_commit_push\n' >&3
+          bash ../scripts/private-git.sh push origin "HEAD:$lock_ref"
+          printf 'stage=reservation_commit_readback\n' >&3
+          bash ../scripts/private-git.sh fetch --depth=1 origin "$lock_ref"
           [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
           [[ "$(git show "FETCH_HEAD:$claim" | sha256sum | cut -d' ' -f1)" == "$(sha256sum "$claim" | cut -d' ' -f1)" ]]
+          printf 'stage=reservation_complete\n' >&3
       - name: Compare ephemeral data and emit aggregates only
         env:
           SMI: ${{ secrets.SMI }}
