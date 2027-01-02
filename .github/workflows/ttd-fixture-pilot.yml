@@ -1,0 +1,70 @@
+name: TTBT isolated TTD fixture pilot
+# Manual-only private research; no production step, schedules or canonical changes.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmed_remaining:
+        description: Provider dashboard included free calls remaining (at least 16)
+        type: string
+        required: true
+      confirm_free:
+        description: Dedicated live TTD key, included free quota, no competing external use/paid overage confirmed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-fortuna-daily
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_TTD_FIXTURE_PILOT_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_free == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      TTBT_TTD_FIXTURE_PILOT_ENABLED: ${{ vars.TTBT_TTD_FIXTURE_PILOT_ENABLED }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read verified private TT state
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+      - name: Reserve six worst-case attempts including proof, read back private commit
+        id: reserve
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          CONFIRMED_REMAINING: ${{ inputs.confirmed_remaining }}
+          CONFIRM_FREE: ${{ inputs.confirm_free }}
+        run: |
+          source scripts/quiet.sh
+          CLAIM_DIR="$(env -u SPORT_DATA_TOKEN python3 ttbt_ttd_fixture_pilot.py reserve)"
+          export CLAIM_DIR
+          bash scripts/save-ttd-fixture-pilot.sh reserve
+          CLAIM_COMMIT="$(git -C state rev-parse HEAD)"
+          printf 'claim_dir=%s\nclaim_commit=%s\n' "$CLAIM_DIR" "$CLAIM_COMMIT" >> "$GITHUB_OUTPUT"
+      - name: Read TTD only after durable reservation
+        if: steps.reserve.outcome == 'success'
+        env:
+          TTD: ${{ secrets.TTD }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+          CLAIM_COMMIT: ${{ steps.reserve.outputs.claim_commit }}
+        run: |
+          source scripts/quiet.sh
+          python3 ttbt_ttd_fixture_pilot.py collect
+      - name: Verify and save completed or partial evidence privately
+        if: always() && steps.reserve.outcome == 'success'
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+          CLAIM_DIR: ${{ steps.reserve.outputs.claim_dir }}
+          CLAIM_COMMIT: ${{ steps.reserve.outputs.claim_commit }}
+        run: |
+          source scripts/quiet.sh
+          env -u SPORT_DATA_TOKEN python3 ttbt_ttd_fixture_pilot.py verify
+          bash scripts/save-ttd-fixture-pilot.sh complete
