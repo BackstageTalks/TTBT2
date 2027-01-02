@@ -80,6 +80,8 @@ def request_page(key, offset):
 
 def claim_record(env, now):
     proved, remaining = preflight(env, now)
+    # Leave three minutes of the five-minute evidence window for CAS/readback.
+    p.need(now - proved <= timedelta(minutes=2), "insufficient_reservation_margin")
     return {"schema": 1, "scope": p.DAY, "provider": "sportmicro-direct",
             "reserved_attempts": p.CAP, "run_id": env["GITHUB_RUN_ID"],
             "sha": env["GITHUB_SHA"], "reserved_utc": now.isoformat(),
