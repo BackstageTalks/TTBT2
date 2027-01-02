@@ -23,9 +23,9 @@ def event(uid=7, ids=(1, 2)):
 
 
 class Reply(io.BytesIO):
-    def __init__(self, events, left='90'):
+    def __init__(self, events, left='90', limit='100', reset='65018'):
         super().__init__(json.dumps(dict(events=events)).encode())
-        self.status, self.headers = 200, {'x-ratelimit-requests-remaining': left}
+        self.status, self.headers = 200, {'x-ratelimit-requests-remaining': left, 'x-ratelimit-requests-limit': limit, 'x-ratelimit-requests-reset': reset}
 
 
 class Opener:
@@ -34,7 +34,7 @@ class Opener:
 
     def open(self, request, timeout):
         self.requests.append(request)
-        answer = self.answers.pop(0) if self.answers else Reply([event()])
+        answer = self.answers.pop(0) if self.answers else Reply([event()], str(100-len(self.requests)))
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -57,14 +57,12 @@ class Collect(unittest.TestCase):
 
     def run_(self, opener, env, limit=6, categories=('1369',)):
         todo = A.plan(self.state, A.missing_days(self.state), categories, limit)
-        used = A.usage(self.state, TODAY)
-        planned = A.shares(A.accounts(env), used, len(todo))
-        A.save_usage(self.state, TODAY, {n: used.get(n, 0)+planned.get(n, 0) for n in {*used, *planned}})
-        (self.state/A.ROOT/'reservation.json').write_text(json.dumps(dict(day=TODAY, shares=planned)))
+        A.reserve(self.state, A.accounts(env), TODAY, len(todo), NOW.timestamp())
         return A.collect(self.state, todo, env, TODAY, opener, lambda s: None, lambda: NOW)
 
     def test_only_missing_days_newest_first_and_exact_ids(self):
-        opener = Opener(Reply([event(8, (3, 3))]), Reply([event()]))
+        A.save_provider(self.state, {'RAPIDAPI_KEY': dict(status='observed', limit=100, remaining=100, reset_at=int(NOW.timestamp())+70000)})
+        opener = Opener(Reply([event(8, (3, 3))], '90'), Reply([event()], '89'))
         report = self.run_(opener, dict(RAPIDAPI_KEY='secret'))
         self.assertEqual([r.full_url.split('/events/')[1] for r in opener.requests], ['2/7/2026', '1/7/2026'])
         self.assertEqual((report['stored'], report['calls']), (2, {'RAPIDAPI_KEY': 2}))
@@ -81,6 +79,7 @@ class Collect(unittest.TestCase):
     def test_one_key_never_passes_its_daily_share(self):
         (self.state/A.ROOT).mkdir(parents=True)
         A.save_usage(self.state, TODAY, {'RAPIDAPI_KEY': A.DAILY-A.KEEP-1})
+        A.save_provider(self.state, {'RAPIDAPI_KEY': dict(status='observed', limit=100, remaining=100, reset_at=int(NOW.timestamp())+70000)})
         opener = Opener()
         report = self.run_(opener, dict(RAPIDAPI_KEY='a', RAPIDAPI_KEY_B='b'))
         self.assertEqual(report['calls'], dict(RAPIDAPI_KEY=1, RAPIDAPI_KEY_B=1))
@@ -105,12 +104,54 @@ class Collect(unittest.TestCase):
         self.assertEqual(opener.requests, [])
 
     def test_an_empty_day_is_asked_once(self):
-        report = self.run_(Opener(Reply([]), Reply([])), dict(RAPIDAPI_KEY='a'))
+        A.save_provider(self.state, {'RAPIDAPI_KEY': dict(status='observed', limit=100, remaining=100, reset_at=int(NOW.timestamp())+70000)})
+        report = self.run_(Opener(Reply([], '90'), Reply([], '89')), dict(RAPIDAPI_KEY='a'))
         self.assertEqual(len(report['empty']), 2)
         self.assertEqual(self.run_(Opener(), dict(RAPIDAPI_KEY='a'))['calls'], {})
 
     def test_same_key_under_two_names_counts_once(self):
         self.assertEqual(list(A.accounts(dict(RAPIDAPI_KEY='a', RAPIDAPI_KEY_B='a'))), ['RAPIDAPI_KEY'])
+
+    def test_provider_reset_not_utc_reset(self):
+        opener = Opener(Reply([event()], '4'))
+        self.run_(opener, dict(RAPIDAPI_KEY='a'))
+        after_midnight = NOW + dt.timedelta(hours=13)
+        self.assertEqual(A.reserve(self.state, ['RAPIDAPI_KEY'], '2027-01-01', 5,
+                                   after_midnight.timestamp()), {})
+        after_reset = NOW + dt.timedelta(hours=19)
+        self.assertEqual(A.reserve(self.state, ['RAPIDAPI_KEY'], '2027-01-01', 5,
+                                   after_reset.timestamp()), {'RAPIDAPI_KEY': 1})
+        # Crash after reserve cannot safely prove the newly opened window.
+        self.assertEqual(A.reserve(self.state, ['RAPIDAPI_KEY'], '2027-01-02', 5,
+                                   (after_reset+dt.timedelta(days=1)).timestamp()), {})
+
+    def test_bad_quota_stops_alias_persistently(self):
+        opener = Opener(Reply([event()], '90', '101'))
+        report = self.run_(opener, dict(RAPIDAPI_KEY='a'))
+        self.assertEqual((len(opener.requests), report['stored']), (1, 0))
+        self.assertEqual(A.reserve(self.state, ['RAPIDAPI_KEY'], '2027-01-01', 5,
+                                   (NOW+dt.timedelta(days=1)).timestamp()), {})
+        for headers in ({}, {'x-ratelimit-requests-limit': '100',
+                             'x-ratelimit-requests-remaining': '99',
+                             'x-ratelimit-requests-reset': '0'}):
+            with self.assertRaises(ValueError):
+                A.parse_quota(headers, NOW.timestamp())
+
+    def test_legacy_usage_is_not_new_account(self):
+        A.save_usage(self.state, '2026-12-30', {'RAPIDAPI_KEY': 95})
+        self.assertEqual(A.reserve(self.state, ['RAPIDAPI_KEY', 'RAPIDAPI_KEY_B'], TODAY, 5,
+                                   NOW.timestamp()), {'RAPIDAPI_KEY_B': 1})
+
+    def test_entrypoint_reserve_bootstraps_one_meaningful_call(self):
+        actual = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        env = dict(RAPIDAPI_KEY='synthetic')
+        self.assertEqual(A.main(['reserve', '--days', '2026-07-01..2026-07-02',
+                                 '--categories', '1369', '--max-calls', '6'], env, self.state), 0)
+        self.assertEqual(A.usage(self.state, actual), {'RAPIDAPI_KEY': 1})
+        r = json.loads((self.state/A.ROOT/'reservation.json').read_text())
+        self.assertEqual(r['shares'], {'RAPIDAPI_KEY': 1})
+        self.assertIsNone(r['before']['RAPIDAPI_KEY'])
+        self.assertEqual(A.provider_state(self.state)['RAPIDAPI_KEY']['status'], 'pending')
 
     def test_range(self):
         self.assertEqual(A.between('2026-01-01', '2026-01-02'), ['2026-01-02', '2026-01-01'])
