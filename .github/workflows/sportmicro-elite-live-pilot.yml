@@ -1,0 +1,83 @@
+name: Sportmicro Direct one-off Elite historical proof
+on:
+  workflow_dispatch:
+    inputs:
+      approved_main_sha:
+        type: string
+        required: true
+      owner_approval:
+        type: string
+        required: true
+        description: OWNER_APPROVED_SMI_FREE_ELITE_20261018_8
+      confirmed_remaining:
+        type: string
+        required: true
+        description: Fresh dashboard remaining request count (at least 8, at most 300)
+      account_checked_utc:
+        type: string
+        required: true
+        description: UTC YYYY-MM-DDTHH:MM:SSZ, actual dashboard read less than 5 minutes ago
+      confirm_free:
+        type: boolean
+        required: true
+        default: false
+        description: Owner confirmed SMI linked to Free trial, 300/day hard stop, PAYG OFF, no card, no balance, no concurrent use
+      confirm_temporary:
+        type: boolean
+        required: true
+        default: false
+        description: Trial permits read-only test and aggregate comparison; no raw retention or training
+permissions:
+  contents: read
+concurrency:
+  group: ttbt-sportmicro-direct-one-off-20261018
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.approved_main_sha == github.sha && inputs.owner_approval == 'OWNER_APPROVED_SMI_FREE_ELITE_20261018_8' && inputs.confirm_free == true && inputs.confirm_temporary == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATA_REPO: ${{ vars.DATA_REPO }}
+      SPORT_SPLIT_ENABLED: ${{ vars.SPORT_SPLIT_ENABLED }}
+      APPROVED_MAIN_SHA: ${{ inputs.approved_main_sha }}
+      OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      CONFIRMED_REMAINING: ${{ inputs.confirmed_remaining }}
+      ACCOUNT_CHECKED_UTC: ${{ inputs.account_checked_utc }}
+      CONFIRM_FREE: ${{ inputs.confirm_free }}
+      CONFIRM_TEMPORARY: ${{ inputs.confirm_temporary }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Offline tests
+        run: |
+          set -eu -o pipefail
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_MAIN_SHA" ]]
+          python3 -m unittest -v test_sportmicro_elite_probe test_sportmicro_elite_live_pilot
+      - name: Reserve all eight attempts permanently before any provider request
+        env:
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/read-state.sh
+          python3 sportmicro_elite_live_pilot.py claim
+          cd state
+          claim=research/sportmicro-elite/v1/reservations/2026-10-18.json
+          base=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]
+          git add -- "$claim"
+          [[ "$(git diff --cached --name-only)" == "$claim" ]]
+          git commit -m "Reserve eight one-off Sportmicro research attempts"
+          head=$(git rev-parse HEAD)
+          bash ../scripts/private-git.sh push origin HEAD:ttbt-state
+          bash ../scripts/private-git.sh fetch --depth=1 origin refs/heads/ttbt-state
+          [[ "$(git rev-parse FETCH_HEAD)" == "$head" ]]
+          [[ "$(git show "FETCH_HEAD:$claim" | sha256sum | cut -d' ' -f1)" == "$(sha256sum "$claim" | cut -d' ' -f1)" ]]
+      - name: Compare ephemeral data and emit aggregates only
+        env:
+          SMI: ${{ secrets.SMI }}
+        run: |
+          source scripts/quiet.sh
+          python3 sportmicro_elite_live_pilot.py capture >&3
