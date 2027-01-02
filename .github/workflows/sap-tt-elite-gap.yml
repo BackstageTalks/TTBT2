@@ -17,7 +17,7 @@ on:
         default: false
         type: boolean
       no_prior_oct18:
-        description: Checked prior SAP Oct18 receipts and retained sources; no prior attempt/data exists; temporary comparison permitted
+        description: Checked prior SAP Oct18 receipts and retained sources; no prior attempt/data exists; isolated candidate retention approved
         required: true
         default: false
         type: boolean
@@ -84,7 +84,7 @@ jobs:
         run: |
           source scripts/quiet.sh
           python3 ttbt_sap_elite_gap.py collect
-      - name: Private evidence only
+      - name: Private candidate and aggregate evidence only
         if: always() && steps.reservation.outcome == 'success' && steps.collect.outcome != 'skipped'
         env:
           SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
