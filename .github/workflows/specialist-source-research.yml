@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   archive:
-    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_SPECIALIST_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_free == true
+    if: github.repository == 'BackstageTalks/TTBT2' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && vars.SPORT_SPLIT_ENABLED == 'on' && vars.TTBT_SPECIALIST_RESEARCH_ENABLED == 'on' && vars.DATA_REPO == 'BackstageTalks/TTBT' && inputs.confirm_free == true && (inputs.provider != 'TTD' || vars.TTBT_SOURCE_RESERVATIONS_ENABLED != 'on')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

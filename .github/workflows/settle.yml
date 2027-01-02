@@ -27,12 +27,28 @@ jobs:
         run: |
           source scripts/quiet.sh
           bash scripts/read-state.sh template
+      - name: Pre-reserve mov requests in shared private ledger
+        if: vars.TTBT_SOURCE_RESERVATIONS_ENABLED == 'on' && vars.TTBT_MOVIODDS == 'on'
+        env:
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
+          TTBT_SOURCE_CONSUMERS_VERIFIED: ${{ vars.TTBT_SOURCE_CONSUMERS_VERIFIED }}
+          TTBT_SOURCE_CONSUMERS_APPROVED_SHA: ${{ vars.TTBT_SOURCE_CONSUMERS_APPROVED_SHA }}
+          TTBT_MOVIODDS_HISTORY_ENABLED: ${{ vars.TTBT_MOVIODDS_HISTORY_ENABLED }}
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/reserve-source.sh mov
       - name: Settle open league picks
         if: vars.TTBT_MOVIODDS == 'on'
         # Never holds back the TT Elite results below. No open pick, no request.
         env:
           MOV: ${{ secrets.MOV }}
           TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
         run: |
           source scripts/quiet.sh
           timeout 90 python3 ttbt_moviodds.py || echo "::warning::League results of MoviOdds unavailable" >&3
@@ -51,9 +67,25 @@ jobs:
             git commit -m "Settle open league picks"
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
           fi
+      - name: Pre-reserve ttd requests in shared private ledger
+        if: vars.TTBT_SOURCE_RESERVATIONS_ENABLED == 'on' && vars.TTBT_API_RESULTS == 'on'
+        env:
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
+          TTBT_SOURCE_CONSUMERS_VERIFIED: ${{ vars.TTBT_SOURCE_CONSUMERS_VERIFIED }}
+          TTBT_SOURCE_CONSUMERS_APPROVED_SHA: ${{ vars.TTBT_SOURCE_CONSUMERS_APPROVED_SHA }}
+          TTBT_MOVIODDS_HISTORY_ENABLED: ${{ vars.TTBT_MOVIODDS_HISTORY_ENABLED }}
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/reserve-source.sh ttd
       - name: Check official score
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
           TTD: ${{ secrets.TTD }}
         run: |
           source scripts/quiet.sh

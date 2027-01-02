@@ -118,6 +118,8 @@ def main(state=Path('state'), key=None, read=probe, clock=timestamp):
             break
         calls += 1
         count(settled=0, failed=True)       # counted before the request, also when this process is stopped
+        from ttbt_source_consumers import permit
+        permit(state,'mov',key,day)
         report = read(day, key)
         if report['state'] != 'complete':
             failed = True

@@ -107,7 +107,7 @@ def ttd_rows(payload):
     return rows
 
 
-def ttd_read(targets,cards,env,opener,pause,count=lambda:None):
+def ttd_read(targets,cards,env,opener,pause,count=lambda:None,lease_state=None):
     """One request for a whole trading day, 06:00 to 06:00 UTC. One key, no retry. count() is called before each request."""
     days = sorted({(parse_time(cards[u][1])-timedelta(hours=6)).date() for u in targets},reverse=True)[:TTD_DAYS]
     rows = []
@@ -115,6 +115,11 @@ def ttd_read(targets,cards,env,opener,pause,count=lambda:None):
         if n:
             pause(1.5)
         count()
+        from ttbt_source_consumers import permit, enabled as shared_enabled
+        if shared_enabled(env) and lease_state is None:
+            raise ValueError('missing source lease path')
+        if lease_state is not None:
+            permit(lease_state,'ttd',env['TTD'],day.isoformat(),env)
         url = TTD+'?'+urlencode(dict(day=day.isoformat(),league='elite',status='finished',per_page=500))
         with opener.open(Request(url,headers={'X-API-Key':env['TTD'].strip(),'Accept':'application/json','User-Agent':AGENT}),timeout=20) as r:
             raw = r.read(MAX_BYTES+1)
@@ -161,7 +166,7 @@ def refresh(elite,targets,cards,now,env,opener=None,pause=time.sleep):
 
     if open_:
         try:
-            found = scores(ttd_read(open_,cards,env,opener or build_opener(NoRedirect()),pause,count),open_,cards)
+            found = scores(ttd_read(open_,cards,env,opener or build_opener(NoRedirect()),pause,count,elite.parent),open_,cards)
         except (HTTPException,OSError,OverflowError,ValueError,KeyError,TypeError,AttributeError,IndexError):
             healthy,found = False,{}
         for uid,score in found.items():

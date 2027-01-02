@@ -87,6 +87,21 @@ jobs:
           echo "SLOT=$slot" >> "$GITHUB_ENV"
           echo "BOOK=$book" >> "$GITHUB_ENV"
           echo "active=true" >> "$GITHUB_OUTPUT"
+      - name: Pre-reserve apish requests in shared private ledger
+        if: steps.reserve.outputs.active == 'true' && inputs.book == 'leagues' && vars.TTBT_SOURCE_RESERVATIONS_ENABLED == 'on'
+        env:
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
+          TTBT_SOURCE_CONSUMERS_VERIFIED: ${{ vars.TTBT_SOURCE_CONSUMERS_VERIFIED }}
+          TTBT_SOURCE_CONSUMERS_APPROVED_SHA: ${{ vars.TTBT_SOURCE_CONSUMERS_APPROVED_SHA }}
+          TTBT_MOVIODDS_HISTORY_ENABLED: ${{ vars.TTBT_MOVIODDS_HISTORY_ENABLED }}
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/reserve-source.sh apish
       - name: Collect one selected bookmaker and add qualifying picks
         if: steps.reserve.outputs.active == 'true'
         env:
@@ -97,6 +112,7 @@ jobs:
           READ: ${{ inputs.book }}
           ASH_L: ${{ inputs.book == 'leagues' && secrets.ASH_L || '' }}
           TTBT_MOVIODDS: ${{ vars.TTBT_MOVIODDS }}
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
         run: |
           source scripts/quiet.sh
           mkdir capture
@@ -141,11 +157,27 @@ jobs:
             bash ../scripts/private-git.sh push origin HEAD:ttbt-state || (sleep 5 && bash ../scripts/private-git.sh pull --rebase origin ttbt-state && bash ../scripts/private-git.sh push origin HEAD:ttbt-state)
           fi
           bash ../scripts/verify-state.sh
+      - name: Pre-reserve ttd requests in shared private ledger
+        if: always() && inputs.recovery_slot == '' && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled' && vars.TTBT_SOURCE_RESERVATIONS_ENABLED == 'on' && vars.TTBT_API_RESULTS == 'on'
+        env:
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
+          TTBT_SOURCE_CONSUMERS_VERIFIED: ${{ vars.TTBT_SOURCE_CONSUMERS_VERIFIED }}
+          TTBT_SOURCE_CONSUMERS_APPROVED_SHA: ${{ vars.TTBT_SOURCE_CONSUMERS_APPROVED_SHA }}
+          TTBT_MOVIODDS_HISTORY_ENABLED: ${{ vars.TTBT_MOVIODDS_HISTORY_ENABLED }}
+          TTBT_SOURCE_RUNNER_ENABLED: ${{ vars.TTBT_SOURCE_RUNNER_ENABLED }}
+          TTBT_ASH_RESEARCH_ENABLED: ${{ vars.TTBT_ASH_RESEARCH_ENABLED }}
+          TTBT_TTD_FIXTURES_ENABLED: ${{ vars.TTBT_TTD_FIXTURES_ENABLED }}
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          SPORT_DATA_TOKEN: ${{ secrets.SPORT_DATA_TOKEN }}
+        run: |
+          source scripts/quiet.sh
+          bash scripts/reserve-source.sh ttd
       - name: Settle finished picks without Pulse
         id: settle
         if: always() && inputs.recovery_slot == '' && steps.state.outcome == 'success' && steps.reserve.outcome != 'cancelled'
         env:
           TTBT_API_RESULTS: ${{ vars.TTBT_API_RESULTS }}
+          TTBT_SOURCE_RESERVATIONS_ENABLED: ${{ vars.TTBT_SOURCE_RESERVATIONS_ENABLED }}
           TTD: ${{ secrets.TTD }}
         run: |
           source scripts/quiet.sh
