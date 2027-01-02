@@ -30,6 +30,11 @@ class LivePilotTests(unittest.TestCase):
         with self.assertRaises(Exception):
             r.validate_claim(self.env, self.now, c)
 
+    def test_claim_requires_fresh_margin(self):
+        env = dict(self.env, ACCOUNT_CHECKED_UTC="2027-01-02T10:57:00Z")
+        with self.assertRaises(Exception):
+            r.claim_record(env,self.now)
+
     def test_gate_and_stale(self):
         for k,v in [("CONFIRM_FREE","false"),("CONFIRMED_REMAINING","7"),
                     ("GITHUB_RUN_ATTEMPT","2"),("ACCOUNT_CHECKED_UTC","2027-01-02T10:00:00Z")]:
