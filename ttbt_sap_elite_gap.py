@@ -1,4 +1,5 @@
 """One-day SAP V2 Elite gap proof, default off. No canonical writes."""
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ APPROVAL = "SAP TT ELITE 2026-10-18 THREE ATTEMPTS"
 PREFIX = sap.PREFIX / "elite-gap-20261018"
 RECEIPT = PREFIX / "reservation.json"
 RESULT = PREFIX / "aggregate-proof.json"
+CANDIDATES = PREFIX / "candidate-proof.json"
 ARCHIVE = Path("state/research/tdb-apish-enriched/v1/history-enriched.json.gz")
 INVENTORY = Path("docs/tdb-gap-inventory-20270101.json")
 STATUS = sap.STATUS
@@ -93,7 +95,7 @@ def adapt(rows):
         })
     return out
 
-def execute(refs, key, report, request, now):
+def execute(refs, key, report, request, now, capture=None):
     """One status, up to 2 pages, only explicit continuation; no default transport."""
     def fixed_request(key, path):
         sap.need(path in (STATUS, *ROUTES), "wrong_route")
@@ -128,7 +130,7 @@ def execute(refs, key, report, request, now):
         # A missing explicit end marker is source evidence only, not a complete-day claim.
         report["pagination_terminal_proven"] = explicit
         report["all_sport_rows"] = len(rows)
-        report["counts"] = elite.audit(refs, adapt(rows))
+        report["counts"] = elite.audit(refs, adapt(rows), capture=capture)
         report["status"] = "completed_research"
     except sap.Stop as exc:
         report["reason"] = str(exc)
@@ -155,7 +157,7 @@ def reserve(root, now, run_id):
     # Same private SAP account ledger, with fixed scope receipt; never reclaim.
     day = now.date().isoformat()
     sap.need(not any((root/p).exists() or (root/p).is_symlink()
-                     for p in (RECEIPT, RESULT, sap.daily_path(day))), "already_reserved")
+                     for p in (RECEIPT, RESULT, CANDIDATES, sap.daily_path(day))), "already_reserved")
     sap.need(not (root/sap.PREFIX).is_symlink() and
              not (root/sap.daily_path(day).parent).is_symlink() and not (root/PREFIX).is_symlink())
     elite.read_archive(ARCHIVE, INVENTORY)
@@ -170,6 +172,27 @@ def ledger(day, run_id):
     return {"day":day,"reserved_attempts":ATTEMPTS,"daily_limit":sap.DAILY_LIMIT,
             "run_id":run_id,"purpose":"elite-gap-20261018"}
 
+def proof(candidates, claim, recipe_sha):
+    sap.need(re.fullmatch(r"[a-f0-9]{40}",recipe_sha) is not None,"recipe_pin")
+    sap.need(claim["status"]=="completed_research" or not candidates,"stopped_candidates")
+    ids=[r["official_match_id"] for r in candidates]
+    native=[r["source_event_id"] for r in candidates]
+    sap.need(len(ids)==len(set(ids)) and len(native)==len(set(native)),"duplicate_candidate")
+    sap.need(len(candidates)<=247 and len(candidates)<=claim.get("counts",{}).get("anchored_gap_candidates",0),
+             "candidate_count")
+    artifact={"schema":"sap-elite-candidate-v1","canonical_ready":False,
+              "provider":"sportsapipro-v2","source_scope":"sap_native","target_scope":"official-elite-archive",
+              "scope":DAY,"archive_blob":elite.ARCHIVE_BLOB,"archive_sha256":elite.ARCHIVE_SHA256,
+              "inventory_blob":elite.INVENTORY_BLOB,"baseline_commit":claim["original_commit"],
+              "recipe_commit":recipe_sha,"rows":sorted(candidates,key=lambda r:r["official_match_id"])}
+    digest=hashlib.sha256((json.dumps(artifact,sort_keys=True,ensure_ascii=False)+"\n").encode()).hexdigest()
+    manifest={"canonical_ready":False,"schema":"sap-elite-aggregate-v2",
+              "scope":DAY,"counts":claim.get("counts",{}),"status":claim["status"],
+              "candidate_rows":len(candidates),"candidate_sha256":digest,
+              "archive_blob":elite.ARCHIVE_BLOB,"inventory_blob":elite.INVENTORY_BLOB,
+              "baseline_commit":claim["original_commit"],"recipe_commit":recipe_sha}
+    return artifact,manifest
+
 def collect(root, key, run_id, now):
     sap.need(isinstance(key,str) and bool(key) and key.strip()==key and
              not any(c in key for c in "\r\n"), "invalid_key")
@@ -178,7 +201,7 @@ def collect(root, key, run_id, now):
     sap.need(claim["status"]=="reserved" and claim["attempts"]==0 and
              claim["reserved_attempts"]==ATTEMPTS and claim["daily_limit"]==sap.DAILY_LIMIT
              and claim["run_id"]==run_id and claim["reserved_day"]==day
-             and not (root/RESULT).exists(), "reservation_mismatch")
+             and not (root/RESULT).exists() and not (root/CANDIDATES).exists(), "reservation_mismatch")
     sap.need(json.loads((root/sap.daily_path(day)).read_text())==ledger(day,run_id),
              "reservation_mismatch")
     import subprocess
@@ -190,11 +213,19 @@ def collect(root, key, run_id, now):
                  git("show","HEAD:"+path.as_posix())==(root/path).read_bytes(),"reservation_not_durable")
     sap.need(claim["original_commit"]==sap.source_ref(Path("state")),"original_ref_changed")
     refs=elite.read_archive(ARCHIVE, INVENTORY)
-    execute(refs,key,claim,sap.fetch,lambda:datetime.now(timezone.utc))
-    # No event payload, names, IDs, point values, or canonical data retained.
-    sap.write(root/RESULT, {"canonical_ready":False, "schema":"sap-elite-aggregate-v1",
-                            "scope":DAY, "counts":claim.get("counts",{}),
-                            "status":claim["status"]}, True)
+    candidates=[]
+    execute(refs,key,claim,sap.fetch,lambda:datetime.now(timezone.utc),capture=candidates)
+    if claim["status"] != "completed_research":
+        candidates=[]
+    artifact, manifest = proof(candidates, claim, os.environ["GITHUB_SHA"])
+    claim["candidate_rows"]=manifest["candidate_rows"]
+    claim["candidate_sha256"]=manifest["candidate_sha256"]
+    # Private isolated branch only. No raw payloads or names; all rows remain noncanonical.
+    # Local files are staged with receipt in one CAS commit by the shared shell guard.
+    sap.write(root/CANDIDATES,artifact,True)
+    sap.need(hashlib.sha256((root/CANDIDATES).read_bytes()).hexdigest()==manifest["candidate_sha256"],
+             "candidate_hash_mismatch")
+    sap.write(root/RESULT,manifest,True)
     sap.write(root/RECEIPT,claim)
     return claim["status"]=="completed_research"
 
