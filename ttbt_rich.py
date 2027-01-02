@@ -90,7 +90,7 @@ def predict(root,now,audit=False):
     issued = timestamp()
     for i,p in batch.items():
         if parse_time(p['start'])>issued+timedelta(minutes=5):
-            prior[i] = dict(p,issued=issued.isoformat())
+            prior[i] = dict(p,issued=issued.isoformat(),model="elite-v3-01")
     metric = Metrics()
     for i,p in prior.items():
         r = cards.get(i)

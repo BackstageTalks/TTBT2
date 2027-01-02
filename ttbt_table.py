@@ -128,6 +128,8 @@ def build(root,now):
     from ttbt_winners import report
     path = log.with_name('winners.json')
     winners = report(load(path) if path.exists() else {},cards,now)
+    from ttbt_quality import locks
+    winners["receipt_quality"] = locks(winners["items"], now.isoformat())
     from ttbt_leagues import rows as league_rows
     return dict(leagues=league_rows(root),daily150=fixed,top5=top5,winners=winners,schema="ttbt.offline.v1",generated=now.isoformat(),players=people,rows=sorted(rows.values(),key=lambda m:m["start"]))
 
